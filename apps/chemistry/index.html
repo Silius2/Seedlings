@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Chemistry bench · Seedlings</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%2314110e'/%3E%3Crect x='2' y='2' width='12' height='12' fill='%23c4623a'/%3E%3C/svg%3E">
+    <link rel="stylesheet" href="css/bench.css">
+  </head>
+  <body>
+    <div class="shell">
+      <header class="top">
+        <p class="eyebrow">Seedlings · Chemistry</p>
+        <h1>Bench</h1>
+        <p class="lede">Assemble a molecule from the twenty elements, then post temperature, pressure, and a regional constant. Inside the envelope the vector is flat. Outside it, a listed failure and no stand-in numbers.</p>
+      </header>
+
+      <main class="bench">
+        <section id="palette" class="panel" aria-labelledby="palette-title"></section>
+
+        <section id="assembly" class="panel" aria-labelledby="assembly-title">
+          <div class="panel-head">
+            <h2 id="assembly-title">Molecule</h2>
+            <button id="clear" type="button">Clear</button>
+          </div>
+          <p id="formula" class="formula">No formula yet.</p>
+          <ol id="constituents"></ol>
+          <label class="field">
+            <span>Display name</span>
+            <input id="display-name" type="text" maxlength="48" autocomplete="off" placeholder="Name appears with a formula" spellcheck="false">
+          </label>
+          <label class="field">
+            <span>Load a shared record</span>
+            <select id="shared-load">
+              <option value="">Assembled formula</option>
+            </select>
+          </label>
+          <p class="hint">Any other formula stays seed-local. This bench does not diffuse it.</p>
+        </section>
+
+        <section id="environment" class="panel" aria-labelledby="environment-title">
+          <h2 id="environment-title">Posted environment</h2>
+
+          <div class="control">
+            <div class="control-top">
+              <label for="temperature-num">Temperature</label>
+              <span class="unit">
+                <input id="temperature-num" type="number" min="0" max="2400" step="1" value="290" inputmode="numeric">
+                K
+              </span>
+            </div>
+            <input id="temperature" type="range" min="0" max="2400" step="1" value="290" aria-label="Temperature slider">
+            <p class="hint">Envelope axis. Flat vector inside the range, listed failure outside. Bench kelvin.</p>
+          </div>
+
+          <div class="control">
+            <div class="control-top">
+              <label for="pressure-num">Pressure</label>
+              <span class="unit">
+                <input id="pressure-num" type="number" min="0.01" max="500" step="any" value="1" inputmode="decimal">
+                bar
+              </span>
+            </div>
+            <input id="pressure" type="range" min="0" max="1000" step="1" value="500" aria-label="Pressure slider">
+            <p class="hint">Envelope axis. Same rule, no curve. Bench bar.</p>
+          </div>
+
+          <div class="control">
+            <div class="control-top">
+              <label for="electromagnetic-num">Electromagnetic interaction</label>
+              <span class="unit">
+                ×
+                <input id="electromagnetic-num" type="number" min="0.25" max="2.5" step="0.01" value="1" inputmode="decimal">
+              </span>
+            </div>
+            <input id="electromagnetic" type="range" min="25" max="250" step="1" value="100" aria-label="Electromagnetic interaction slider">
+            <p class="hint">Stub pin for charge, bonding, and reactivity. Not an envelope axis.</p>
+          </div>
+
+          <div class="control">
+            <div class="control-top">
+              <label for="mass-num">Mass scale</label>
+              <span class="unit">
+                ×
+                <input id="mass-num" type="number" min="0.5" max="2" step="0.01" value="1" inputmode="decimal">
+              </span>
+            </div>
+            <input id="mass" type="range" min="50" max="200" step="1" value="100" aria-label="Mass scale slider">
+            <p class="hint">Regional pin. Stub: multiplies density only. Not defined by the atlas.</p>
+          </div>
+
+          <ul class="unused">
+            <li>Atmosphere is reserved on the envelope and unused.</li>
+            <li>Acceleration, radiation, and gravity are not chemistry failures.</li>
+          </ul>
+        </section>
+
+        <section id="readout" class="panel slip" aria-labelledby="readout-title">
+          <h2 id="readout-title">Assay</h2>
+          <p id="live-summary" class="summary" aria-live="polite">Assemble a molecule to post an assay.</p>
+          <div id="assay-body"></div>
+        </section>
+      </main>
+    </div>
+    <noscript>This bench needs JavaScript. The simulation itself is the script in <code>js/simulate.js</code>.</noscript>
+    <script type="module" src="js/ui.js"></script>
+  </body>
+</html>
