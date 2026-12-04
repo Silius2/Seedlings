@@ -1,90 +1,105 @@
-// Mass in, formula out, under the posted environment.
-// A single atom of Hydrol, Fulmin, Pyron, or Halex pairs with itself when that
-// dimer sits inside the envelope: 1 kg Hydrol → 1 kg Hydrol₂. Mass is conserved.
-// Above the envelope a compound splits into its elements. Bench molar masses
-// are illustrative; Hydrol is 1.
+// One pot. Every charged formula is turned into moles of elements, then the
+// pot settles the way a simplified real mixture would.
+//
+// Oxides and halide salts form before carbides. Hullbond is the iron carbide
+// (Ferron₂Carbex), so Ferron and Carbex at a working temperature come back
+// mostly as Hullbond. Elemental Hydrol, Fulmin, Pyron, and Halex take their
+// diatomic standard states: Hydrol alone is Hydrol₂.
+//
+// Past a bond limit the compound is not made. The same atoms leave as the
+// pieces: metal, network solid, or the diatomic gas. Nothing is flagged
+// unstable or impossible. Stronger electromagnetic interaction and higher
+// pressure hold a bond a little further.
+//
+// Atomic masses are the real analogues, with Hydrol as 1.
 
-import { ELEMENTS_BY_ID, SHARED_BY_ID, SHARED_MOLECULES } from "./atlas.js";
-import { simulate } from "./simulate.js";
+import { ELEMENTS_BY_ID, SHARED_BY_ID } from "./atlas.js";
 
-const ATOMIC_MASS = Object.freeze({
-  el_hydrol: 1,
-  el_nullon: 4,
-  el_voltis: 7,
-  el_lattis: 9,
-  el_carbex: 12,
-  el_fulmin: 14,
-  el_pyron: 16,
-  el_halex: 19,
-  el_galvan: 23,
-  el_thermis: 24,
-  el_siltex: 28,
-  el_vitrin: 11,
-  el_bindor: 31,
-  el_caustis: 32,
-  el_cuprel: 64,
-  el_ferron: 56,
-  el_velin: 48,
-  el_cromis: 52,
-  el_argel: 108,
-  el_refrax: 184,
-  el_plumbite: 207,
-  el_aetherine: 119,
-  el_auric: 197,
-  el_umbral: 209,
+const ATOM = Object.freeze({
+  el_hydrol: Object.freeze({ mass: 1, state: "dimer", split: 3200 }),
+  el_nullon: Object.freeze({ mass: 4, state: "noble" }),
+  el_voltis: Object.freeze({ mass: 7, state: "metal" }),
+  el_lattis: Object.freeze({ mass: 9, state: "metal" }),
+  el_carbex: Object.freeze({ mass: 12, state: "network" }),
+  el_fulmin: Object.freeze({ mass: 14, state: "dimer", split: 4000 }),
+  el_pyron: Object.freeze({ mass: 16, state: "dimer", split: 3000 }),
+  el_halex: Object.freeze({ mass: 19, state: "dimer", split: 1600 }),
+  el_galvan: Object.freeze({ mass: 23, state: "metal" }),
+  el_thermis: Object.freeze({ mass: 24, state: "metal" }),
+  el_siltex: Object.freeze({ mass: 28, state: "network" }),
+  el_vitrin: Object.freeze({ mass: 11, state: "network" }),
+  el_bindor: Object.freeze({ mass: 31, state: "network" }),
+  el_caustis: Object.freeze({ mass: 32, state: "network" }),
+  el_cuprel: Object.freeze({ mass: 64, state: "metal" }),
+  el_ferron: Object.freeze({ mass: 56, state: "metal" }),
+  el_velin: Object.freeze({ mass: 48, state: "metal" }),
+  el_cromis: Object.freeze({ mass: 52, state: "metal" }),
+  el_argel: Object.freeze({ mass: 108, state: "metal" }),
+  el_refrax: Object.freeze({ mass: 184, state: "metal" }),
+  el_plumbite: Object.freeze({ mass: 207, state: "metal" }),
+  el_aetherine: Object.freeze({ mass: 119, state: "metal" }),
+  el_auric: Object.freeze({ mass: 197, state: "metal" }),
+  el_umbral: Object.freeze({ mass: 209, state: "metal" }),
 });
 
-const DIMER = new Set(["el_hydrol", "el_fulmin", "el_pyron", "el_halex"]);
+// affinity: higher binds first. split: temperature where the bond lets go, at
+// 1 bar and electromagnetic 1. Real order of thumb: salts, then oxides, then
+// the carbide Hullbond, then the softer shared solids.
+const COMPOUNDS = Object.freeze([
+  compound("Cell salt", { el_voltis: 1, el_halex: 1 }, 100, 1900),
+  compound("Galvan halide", { el_galvan: 1, el_halex: 1 }, 98, 1800),
+  compound("Lattis halide", { el_lattis: 1, el_halex: 2 }, 96, 1700),
+  compound("Thermis halide", { el_thermis: 1, el_halex: 2 }, 94, 1600),
+  compound("Water", { el_hydrol: 2, el_pyron: 1 }, 90, 2200),
+  compound("Carbex dioxide", { el_carbex: 1, el_pyron: 2 }, 88, 2500),
+  compound("Silica", { el_siltex: 1, el_pyron: 2 }, 86, 2000),
+  compound("Ferron oxide", { el_ferron: 2, el_pyron: 3 }, 84, 1800),
+  compound("Etch bath", { el_caustis: 1, el_hydrol: 3 }, 72, 480),
+  compound("Hullbond", { el_ferron: 2, el_carbex: 1 }, 60, 1500),
+  compound("Sparlight", { el_lattis: 2, el_carbex: 1 }, 58, 1400),
+  compound("Heattile", { el_vitrin: 2, el_siltex: 1 }, 56, 2200),
+  compound("Dielectric", { el_galvan: 1, el_vitrin: 2 }, 40, 1200),
+  compound("Crack dust", { el_fulmin: 1, el_siltex: 4 }, 38, 450),
+  compound("Aether wire", { el_aetherine: 1, el_cuprel: 2 }, 36, 900),
+  compound("Quiet mass", { el_plumbite: 2, el_umbral: 1 }, 34, 1400),
+  compound("Dense plate", { el_ferron: 2, el_plumbite: 2, el_umbral: 1 }, 32, 1700),
+  compound("Tracebind", { el_bindor: 1, el_auric: 1 }, 30, 1100),
+].sort((a, b) => b.affinity - a.affinity));
 
 const SUBSCRIPT = ["₀", "₁", "₂", "₃", "₄", "₅", "₆", "₇", "₈", "₉"];
 
+function compound(name, counts, affinity, split) {
+  return Object.freeze({ name, counts: Object.freeze({ ...counts }), affinity, split });
+}
+
 function subscript(value) {
   return String(value).replace(/\d/g, (digit) => SUBSCRIPT[digit]);
-}
-
-function countKey(counts) {
-  return Object.keys(counts)
-    .sort()
-    .map((id) => `${id}=${counts[id]}`)
-    .join("&");
-}
-
-function countsOf(composition) {
-  const counts = {};
-  for (const row of composition) counts[row.elementId] = (counts[row.elementId] || 0) + row.count;
-  return counts;
 }
 
 export function compositionOf(choice, assembledRows) {
   if (!choice) {
     return (assembledRows || [])
       .filter((row) => row.count > 0)
-      .map((row) => ({ elementId: row.elementId, count: row.count, isotope: row.isotope === "rare" ? "rare" : "common" }));
+      .map((row) => ({
+        elementId: row.elementId,
+        count: row.count,
+        isotope: row.isotope === "rare" ? "rare" : "common",
+      }));
   }
   if (choice.startsWith("native:")) {
     const elementId = choice.slice("native:".length);
     if (!ELEMENTS_BY_ID[elementId]) return [];
     return [{ elementId, count: 1, isotope: "common" }];
   }
-  const shared = SHARED_BY_ID[choice];
-  if (!shared) return [];
-  return Object.keys(shared.counts)
+  const record = SHARED_BY_ID[choice];
+  if (!record) return [];
+  return Object.keys(record.counts)
     .sort()
-    .map((elementId) => ({ elementId, count: shared.counts[elementId], isotope: "common" }));
-}
-
-export function formulaName(composition) {
-  const counts = countsOf(composition);
-  const shared = SHARED_MOLECULES.find((molecule) => countKey(molecule.counts) === countKey(counts));
-  if (shared && Object.keys(counts).length > 1) return shared.name;
-  return Object.entries(counts)
-    .sort((a, b) => ELEMENTS_BY_ID[a[0]].name.localeCompare(ELEMENTS_BY_ID[b[0]].name))
-    .map(([id, count]) => `${ELEMENTS_BY_ID[id].name}${count > 1 ? subscript(count) : ""}`)
-    .join(" · ");
+    .map((elementId) => ({ elementId, count: record.counts[elementId], isotope: "common" }));
 }
 
 export function molarMass(composition) {
-  return composition.reduce((sum, row) => sum + row.count * (ATOMIC_MASS[row.elementId] || 1), 0);
+  return composition.reduce((sum, row) => sum + row.count * (ATOM[row.elementId]?.mass || 1), 0);
 }
 
 function formatMass(kg) {
@@ -103,82 +118,138 @@ function formatMoles(moles) {
   return String(Math.round(moles * 100) / 100);
 }
 
-function compositionKey(composition) {
-  return composition
-    .map((row) => `${row.elementId}:${row.count}:${row.isotope}`)
+function rowsOf(counts) {
+  return Object.entries(counts)
+    .filter(([, count]) => count > 0)
+    .map(([elementId, count]) => ({ elementId, count, isotope: "common" }));
+}
+
+function compositionKey(rows) {
+  return rows
+    .map((row) => `${row.elementId}:${row.count}`)
     .sort()
     .join("|");
 }
 
-function isLoneAtom(composition) {
-  return composition.length === 1 && composition[0].count === 1;
+export function formulaName(composition) {
+  const counts = {};
+  for (const row of composition) counts[row.elementId] = (counts[row.elementId] || 0) + row.count;
+  const matched = COMPOUNDS.find((item) => sameCounts(item.counts, counts));
+  if (matched) return matched.name;
+  return Object.entries(counts)
+    .sort((a, b) => ELEMENTS_BY_ID[a[0]].name.localeCompare(ELEMENTS_BY_ID[b[0]].name))
+    .map(([id, count]) => `${ELEMENTS_BY_ID[id].name}${count > 1 ? subscript(count) : ""}`)
+    .join(" · ");
 }
 
-function dimerOf(composition) {
-  if (!isLoneAtom(composition) || !DIMER.has(composition[0].elementId)) return null;
-  return [{ ...composition[0], count: 2 }];
-}
-
-function elementParts(composition, mass) {
-  const weights = composition.map((row) => ({
-    row,
-    weight: row.count * (ATOMIC_MASS[row.elementId] || 1),
-  }));
-  const total = weights.reduce((sum, part) => sum + part.weight, 0) || 1;
-  let used = 0;
-  return weights.map((part, index) => {
-    const share = index === weights.length - 1
-      ? Math.round((mass - used) * 1000) / 1000
-      : Math.round(((mass * part.weight) / total) * 1000) / 1000;
-    used += share;
-    return {
-      rows: [{ elementId: part.row.elementId, count: 1, isotope: part.row.isotope }],
-      mass: Math.max(0, share),
-    };
-  });
-}
-
-function settle(composition, mass, environment) {
-  const dimer = dimerOf(composition);
-  if (dimer && simulate(dimer, environment).inside) {
-    return [{ rows: dimer, mass }];
+function sameCounts(expected, actual) {
+  const keys = new Set([...Object.keys(expected), ...Object.keys(actual)]);
+  for (const key of keys) {
+    if ((expected[key] || 0) !== (actual[key] || 0)) return false;
   }
-  const result = simulate(composition, environment);
-  const many = composition.reduce((sum, row) => sum + row.count, 0) > 1 || composition.length > 1;
-  if (!result.inside && result.failures.includes("thermal_decomposition") && many) {
-    return elementParts(composition, mass).flatMap((part) => settle(part.rows, part.mass, environment));
-  }
-  return [{ rows: composition, mass }];
+  return true;
+}
+
+function bondLimit(split, environment) {
+  const em = Math.min(2.5, Math.max(0.25, Number(environment.electromagnetic) || 1));
+  const pressure = Math.max(0.01, Number(environment.pressure) || 1);
+  const pressureFactor = 1 + 0.08 * Math.log10(pressure);
+  const emFactor = 0.82 + 0.18 * em;
+  return split * pressureFactor * emFactor;
+}
+
+function holds(split, environment) {
+  const temperature = Number(environment.temperature);
+  if (!Number.isFinite(temperature)) return true;
+  return temperature <= bondLimit(split, environment);
 }
 
 export function balanceSolution(charges, assembledRows, environment) {
-  const equations = [];
-  const products = new Map();
+  const posted = environment || {};
+  const inputs = [];
+  const moles = {};
   for (const charge of charges || []) {
     const mass = Number(charge.mass);
     if (!(mass > 0)) continue;
     const composition = compositionOf(charge.choice, assembledRows);
     if (composition.length === 0) continue;
-    const parts = settle(composition, mass, environment).filter((part) => part.mass > 0 && part.rows.length > 0);
-    if (parts.length === 0) continue;
-    const moles = parts.reduce((sum, part) => sum + (part.mass * 1000) / molarMass(part.rows), 0);
-    const right = parts
-      .map((part) => `${formatMass(part.mass)} kg ${formulaName(part.rows)}`)
-      .join(" + ");
-    const moleText = formatMoles(moles);
-    equations.push(`${formatMass(mass)} kg ${formulaName(composition)} → ${right}${moleText ? ` · ${moleText} mol` : ""}`);
-    for (const part of parts) {
-      const key = compositionKey(part.rows);
-      const existing = products.get(key);
-      if (existing) existing.mass += part.mass;
-      else products.set(key, { rows: part.rows, mass: part.mass, key });
+    const unitMass = molarMass(composition);
+    const formulaMoles = (mass * 1000) / unitMass;
+    const name = formulaName(composition);
+    const existing = inputs.find((input) => input.name === name);
+    if (existing) existing.mass += mass;
+    else inputs.push({ name, mass });
+    for (const row of composition) {
+      moles[row.elementId] = (moles[row.elementId] || 0) + formulaMoles * row.count;
     }
   }
+  if (inputs.length === 0) return { equations: [], products: [] };
+
+  const made = [];
+  for (const item of COMPOUNDS) {
+    if (!holds(item.split, posted)) continue;
+    let amount = Infinity;
+    for (const [elementId, coeff] of Object.entries(item.counts)) {
+      amount = Math.min(amount, (moles[elementId] || 0) / coeff);
+    }
+    if (!(amount > 1e-9)) continue;
+    for (const [elementId, coeff] of Object.entries(item.counts)) {
+      moles[elementId] -= amount * coeff;
+      if (moles[elementId] < 1e-8) moles[elementId] = 0;
+    }
+    made.push({ name: item.name, counts: item.counts, moles: amount });
+  }
+
+  for (const [elementId, amount] of Object.entries(moles)) {
+    if (!(amount > 1e-8)) continue;
+    const atom = ATOM[elementId];
+    if (!atom) continue;
+    const paired = atom.state === "dimer" && holds(atom.split, posted);
+    const count = paired ? 2 : 1;
+    const formulaMoles = paired ? amount / 2 : amount;
+    made.push({
+      name: `${ELEMENTS_BY_ID[elementId].name}${paired ? subscript(2) : ""}`,
+      counts: { [elementId]: count },
+      moles: formulaMoles,
+    });
+  }
+
+  const products = made.map((item) => {
+    const rows = rowsOf(item.counts);
+    const mass = (item.moles * molarMass(rows)) / 1000;
+    return {
+      key: compositionKey(rows),
+      rows,
+      mass,
+      moles: item.moles,
+      name: item.name,
+    };
+  });
+  products.sort((a, b) => b.mass - a.mass);
+  const inputMass = inputs.reduce((sum, input) => sum + input.mass, 0);
+  const dust = products.filter((product, index) => index > 0 && product.mass < inputMass * 0.01);
+  if (products[0] && dust.length) {
+    for (const bit of dust) products[0].mass += bit.mass;
+    for (const bit of dust) {
+      const at = products.indexOf(bit);
+      if (at >= 0) products.splice(at, 1);
+    }
+  }
+  const productMass = products.reduce((sum, product) => sum + product.mass, 0);
+  if (products.length > 0) products[0].mass += inputMass - productMass;
+
+  const right = products
+    .map((product) => `${formatMass(product.mass)} kg ${product.name}`)
+    .join(" + ");
+  const totalMoles = products.reduce((sum, product) => sum + product.moles, 0);
+  const moleText = formatMoles(totalMoles);
+  const left = inputs.map((input) => `${formatMass(input.mass)} kg ${input.name}`).join(" + ");
+  const equations = [`${left} → ${right}${moleText ? ` · ${moleText} mol` : ""}`];
+
   return {
     equations,
-    products: [...products.values()].map((product) => ({
+    products: products.map((product) => ({
       ...product,
-      name: formulaName(product.rows),
       massText: `${formatMass(product.mass)} kg`,
     })),
   };

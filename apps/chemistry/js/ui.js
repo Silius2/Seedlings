@@ -28,7 +28,6 @@ const nameInput = document.querySelector("#display-name");
 const sharedLoad = document.querySelector("#shared-load");
 const clearButton = document.querySelector("#clear");
 const previewRoot = document.querySelector("#preview");
-const previewWarn = document.querySelector("#preview-warn");
 const previewShape = document.querySelector("#preview-shape");
 const previewLength = document.querySelector("#preview-length");
 const previewCanvas = document.querySelector("#preview-canvas");
@@ -463,7 +462,6 @@ function syncPreview(result) {
   if (!result) {
     previewView.show([], { refit: true });
     previewKey = "";
-    setPreviewWarn("");
     previewShape.textContent = "Assemble a formula and a mass.";
     solutionFormula.textContent = "Enter a formula and a mass.";
     previewLength.hidden = true;
@@ -480,27 +478,20 @@ function syncPreview(result) {
   const solution = balanceSolution(charges, rows, result.environment);
   const models = solution.products.map((product) => {
     const geometry = buildGeometry(product.rows, result.environment.electromagnetic);
-    const posted = simulate(product.rows, result.environment);
-    const impossible = geometry.impossible || Boolean(posted.envelope && posted.envelope.empty);
-    const unstable = !impossible && !posted.inside;
     return {
       key: product.key,
       atoms: geometry.atoms,
       bonds: geometry.bonds,
       label: product.name,
       massText: product.massText,
-      warn: impossible ? "impossible" : unstable ? "unstable" : "",
       shape: geometry.shape,
       meanLength: geometry.meanLength,
     };
   });
   const key = models.map((model) => model.key).join("||");
-  const cellWarn = models.length > 1;
-  previewView.show(models.map((model) => ({ ...model, warn: cellWarn ? model.warn : "" })), { refit: key !== previewKey });
+  previewView.show(models, { refit: key !== previewKey });
   previewKey = key;
 
-  const banner = models.length === 1 ? (models[0].warn || "") : "";
-  setPreviewWarn(banner);
   const caption = models.length
     ? models.map((model) => model.label).join(" · ")
     : rows.length
@@ -512,14 +503,13 @@ function syncPreview(result) {
   const mean = lengths.length ? lengths.reduce((sum, length) => sum + length, 0) / lengths.length : null;
   previewLength.hidden = mean == null;
   previewLength.textContent = mean == null ? "" : `Mean bond length ${mean.toFixed(2)}`;
-  previewRoot.dataset.warn = banner;
+  previewRoot.dataset.warn = "";
   previewRoot.dataset.shape = models.map((model) => model.shape).join("|");
   previewRoot.dataset.meanLength = mean == null ? "" : mean.toFixed(3);
   previewRoot.dataset.bonds = models.map((model) => model.bonds.map((bond) => bond.label).join(",")).join(" || ");
   previewRoot.dataset.solution = solution.equations.join(" / ");
   previewRoot.dataset.molecules = String(models.length);
-  const warningText = banner === "impossible" ? " Molecule impossible." : banner === "unstable" ? " Molecule unstable." : "";
-  previewCanvas.setAttribute("aria-label", `Three-dimensional molecules. ${caption}.${warningText}`);
+  previewCanvas.setAttribute("aria-label", `Three-dimensional molecules. ${caption}.`);
 }
 
 function paintCharges() {
@@ -539,12 +529,6 @@ function paintCharges() {
     const index = Number(select.dataset.charge);
     if (document.activeElement !== select && select.value !== charges[index].choice) select.value = charges[index].choice;
   }
-}
-
-function setPreviewWarn(kind) {
-  previewWarn.hidden = kind !== "impossible" && kind !== "unstable";
-  previewWarn.className = `preview-warn ${kind}`;
-  previewWarn.textContent = kind === "impossible" ? "Molecule impossible" : kind === "unstable" ? "Molecule unstable" : "";
 }
 
 function notesBlock(notes) {

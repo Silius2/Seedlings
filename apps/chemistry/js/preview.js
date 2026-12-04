@@ -98,18 +98,12 @@ export function mountPreview(canvas, tip) {
           molecule: index,
         });
       }
-      let top = Infinity;
       let bottom = -Infinity;
-      for (const atom of placed) {
-        top = Math.min(top, atom.sy - atom.sr);
-        bottom = Math.max(bottom, atom.sy + atom.sr);
-      }
+      for (const atom of placed) bottom = Math.max(bottom, atom.sy + atom.sr);
       drawn.push({
         cx: cell.cx,
-        warnY: top - 6,
         labelY: bottom + 4,
         label: molecule.label,
-        warn: molecule.warn,
         massText: molecule.massText,
       });
     });
@@ -189,12 +183,6 @@ export function mountPreview(canvas, tip) {
     ctx.textBaseline = "top";
     const caption = cell.massText ? `${cell.label} · ${cell.massText}` : cell.label;
     ctx.fillText(caption, cell.cx, cell.labelY);
-    if (cell.warn === "unstable" || cell.warn === "impossible") {
-      ctx.font = "bold 13px \"Iowan Old Style\", Palatino, Georgia, serif";
-      ctx.fillStyle = cell.warn === "impossible" ? "#e7b2a6" : "#f0c14a";
-      ctx.textBaseline = "bottom";
-      ctx.fillText(cell.warn === "impossible" ? "Molecule impossible" : "Molecule unstable", cell.cx, cell.warnY);
-    }
   }
 
   function tick(time) {
