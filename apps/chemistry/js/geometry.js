@@ -1,0 +1,666 @@
+// Primary-bond geometry for the preview. Not a quantum solver.
+// A molecule is one connected graph of covalent, ionic, or metallic bonds.
+// Bond length scales with the posted electromagnetic interaction: stronger pulls atoms closer.
+// Lone pairs are not drawn. They only set the angle between the bonds that are.
+
+import { ELEMENTS_BY_ID } from "./atlas.js";
+
+// kind: metal | nonmetal | metalloid | noble
+// valence: covalent sites. charge/ionic: ionic slots. lone: undrawn pairs for the angle.
+const BONDING = Object.freeze({
+  el_hydrol: Object.freeze({ kind: "nonmetal", valence: 1, charge: 0, ionic: 0, en: 2.2, radius: 0.31, lone: 0 }),
+  el_nullon: Object.freeze({ kind: "noble", valence: 0, charge: 0, ionic: 0, en: 0, radius: 0.28, lone: 0 }),
+  el_voltis: Object.freeze({ kind: "metal", valence: 1, charge: 1, ionic: 1, en: 0.98, radius: 0.78, lone: 0 }),
+  el_lattis: Object.freeze({ kind: "metal", valence: 2, charge: 2, ionic: 2, en: 1.57, radius: 0.56, lone: 0 }),
+  el_carbex: Object.freeze({ kind: "nonmetal", valence: 4, charge: 0, ionic: 0, en: 2.55, radius: 0.46, lone: 0 }),
+  el_fulmin: Object.freeze({ kind: "nonmetal", valence: 3, charge: 0, ionic: 3, en: 3.04, radius: 0.42, lone: 1 }),
+  el_pyron: Object.freeze({ kind: "nonmetal", valence: 2, charge: 0, ionic: 2, en: 3.44, radius: 0.4, lone: 2 }),
+  el_halex: Object.freeze({ kind: "nonmetal", valence: 1, charge: 0, ionic: 1, en: 3.98, radius: 0.36, lone: 3 }),
+  el_galvan: Object.freeze({ kind: "metal", valence: 1, charge: 1, ionic: 1, en: 0.93, radius: 0.9, lone: 0 }),
+  el_thermis: Object.freeze({ kind: "metal", valence: 2, charge: 2, ionic: 2, en: 1.31, radius: 0.72, lone: 0 }),
+  el_siltex: Object.freeze({ kind: "metalloid", valence: 4, charge: 0, ionic: 0, en: 1.9, radius: 0.58, lone: 0 }),
+  el_vitrin: Object.freeze({ kind: "metalloid", valence: 3, charge: 0, ionic: 0, en: 2.04, radius: 0.5, lone: 0 }),
+  el_bindor: Object.freeze({ kind: "metalloid", valence: 3, charge: 0, ionic: 0, en: 2.19, radius: 0.55, lone: 1 }),
+  el_caustis: Object.freeze({ kind: "nonmetal", valence: 6, charge: 0, ionic: 2, en: 2.58, radius: 0.52, lone: 1 }),
+  el_cuprel: Object.freeze({ kind: "metal", valence: 2, charge: 1, ionic: 1, en: 1.9, radius: 0.66, lone: 0 }),
+  el_ferron: Object.freeze({ kind: "metal", valence: 2, charge: 2, ionic: 2, en: 1.83, radius: 0.68, lone: 0 }),
+  el_velin: Object.freeze({ kind: "metal", valence: 4, charge: 2, ionic: 2, en: 1.54, radius: 0.72, lone: 0 }),
+  el_cromis: Object.freeze({ kind: "metal", valence: 3, charge: 2, ionic: 2, en: 1.66, radius: 0.64, lone: 0 }),
+  el_argel: Object.freeze({ kind: "metal", valence: 1, charge: 1, ionic: 1, en: 1.93, radius: 0.74, lone: 0 }),
+  el_refrax: Object.freeze({ kind: "metal", valence: 2, charge: 2, ionic: 2, en: 2.36, radius: 0.7, lone: 0 }),
+  el_plumbite: Object.freeze({ kind: "metal", valence: 4, charge: 2, ionic: 2, en: 2.33, radius: 0.86, lone: 0 }),
+  el_aetherine: Object.freeze({ kind: "metal", valence: 2, charge: 1, ionic: 1, en: 2.2, radius: 0.62, lone: 0 }),
+  el_auric: Object.freeze({ kind: "metal", valence: 1, charge: 1, ionic: 1, en: 2.54, radius: 0.74, lone: 0 }),
+  el_umbral: Object.freeze({ kind: "metal", valence: 3, charge: 2, ionic: 2, en: 2.02, radius: 0.8, lone: 0 }),
+});
+
+const IONIC_DELTA = 1.6;
+
+const TRIPLE = new Set(["el_carbex|el_carbex", "el_carbex|el_fulmin", "el_fulmin|el_fulmin"]);
+const DOUBLE = new Set([
+  "el_carbex|el_pyron",
+  "el_carbex|el_siltex",
+  "el_carbex|el_caustis",
+  "el_carbex|el_vitrin",
+  "el_fulmin|el_pyron",
+  "el_fulmin|el_caustis",
+  "el_pyron|el_pyron",
+  "el_pyron|el_siltex",
+  "el_siltex|el_siltex",
+  "el_caustis|el_caustis",
+  "el_caustis|el_pyron",
+  "el_vitrin|el_siltex",
+  "el_vitrin|el_vitrin",
+]);
+
+export function bondLabel(kind, order) {
+  if (kind === "covalent" && order === 3) return "Covalent triple";
+  if (kind === "covalent" && order === 2) return "Covalent double";
+  if (kind === "covalent") return "Covalent single";
+  if (kind === "ionic") return "Ionic";
+  if (kind === "metallic") return "Metallic";
+  return "Bond";
+}
+
+function pairKey(a, b) {
+  return a < b ? `${a}|${b}` : `${b}|${a}`;
+}
+
+function bondClass(a, b) {
+  if (a.kind === "noble" || b.kind === "noble") return null;
+  if (a.kind === "metal" && b.kind === "metal") return "metallic";
+  const metal = a.kind === "metal" ? a : b.kind === "metal" ? b : null;
+  const other = metal === a ? b : metal === b ? a : null;
+  if (metal && other && other.kind === "nonmetal") {
+    if (Math.abs(a.en - b.en) >= IONIC_DELTA && other.ionic > 0 && metal.charge > 0) return "ionic";
+  }
+  return "covalent";
+}
+
+function maxCovalentOrder(a, b) {
+  if (a.valence === 1 || b.valence === 1) return 1;
+  const key = pairKey(a.elementId, b.elementId);
+  if (TRIPLE.has(key)) return 3;
+  if (DOUBLE.has(key)) return 2;
+  if (a.kind !== "metal" && b.kind !== "metal" && a.valence >= 3 && b.valence >= 3) return 2;
+  return 1;
+}
+
+function idealLength(a, b, kind, order, electromagnetic) {
+  const orderScale = order === 3 ? 0.78 : order === 2 ? 0.86 : 1;
+  const kindScale = kind === "ionic" ? 0.94 : kind === "metallic" ? 1.12 : 1;
+  const em = Math.min(2.5, Math.max(0.25, electromagnetic));
+  return (a.radius + b.radius) * orderScale * kindScale / Math.pow(em, 0.55);
+}
+
+function emptyModel() {
+  return {
+    impossible: false,
+    reason: "",
+    shape: "",
+    atoms: [],
+    bonds: [],
+    meanLength: null,
+  };
+}
+
+export function buildGeometry(rows, electromagnetic) {
+  const em = Number.isFinite(Number(electromagnetic)) ? Number(electromagnetic) : 1;
+  const atoms = [];
+  for (const row of rows || []) {
+    const spec = BONDING[row.elementId];
+    const element = ELEMENTS_BY_ID[row.elementId];
+    if (!spec || !element || !(row.count > 0)) continue;
+    const rare = row.isotope === "rare";
+    for (let n = 0; n < row.count; n += 1) {
+      atoms.push({
+        elementId: row.elementId,
+        name: element.name,
+        family: element.family,
+        isotope: rare ? "rare" : "common",
+        kind: spec.kind,
+        valence: spec.valence,
+        charge: spec.charge,
+        ionic: spec.ionic,
+        en: spec.en,
+        radius: spec.radius * (rare ? 0.97 : 1),
+        lone: spec.lone,
+        valenceLeft: Math.max(spec.valence, spec.charge),
+        ionicLeft: spec.kind === "metal" ? spec.charge : spec.ionic,
+        metalLeft: spec.kind === "metal" ? 8 : 0,
+        x: 0,
+        y: 0,
+        z: 0,
+      });
+    }
+  }
+  if (atoms.length === 0) return emptyModel();
+
+  const nobles = atoms.filter((atom) => atom.kind === "noble");
+  if (nobles.length > 0 && (nobles.length !== atoms.length || atoms.length > 1)) {
+    placeApart(atoms);
+    return finish(atoms, [], true, "Nullon does not form a primary bond.", em);
+  }
+
+  const bonds = [];
+  const used = new Set();
+  const parent = atoms.map((_, index) => index);
+  const find = (index) => {
+    let cursor = index;
+    while (parent[cursor] !== cursor) {
+      parent[cursor] = parent[parent[cursor]];
+      cursor = parent[cursor];
+    }
+    return cursor;
+  };
+  const unite = (i, j) => {
+    const a = find(i);
+    const b = find(j);
+    if (a !== b) parent[b] = a;
+  };
+  const bonded = (i, j) => used.has(pairKey(i, j));
+
+  function add(i, j, kind, order) {
+    bonds.push({ i, j, kind, order });
+    used.add(pairKey(i, j));
+    unite(i, j);
+    if (kind === "covalent" || kind === "ionic") {
+      atoms[i].valenceLeft -= order;
+      atoms[j].valenceLeft -= order;
+    }
+    if (kind === "ionic") {
+      atoms[i].ionicLeft -= 1;
+      atoms[j].ionicLeft -= 1;
+    }
+    if (kind === "metallic") {
+      atoms[i].metalLeft -= 1;
+      atoms[j].metalLeft -= 1;
+    }
+  }
+
+  function pick(scoreOf) {
+    let best = null;
+    for (let i = 0; i < atoms.length; i += 1) {
+      for (let j = i + 1; j < atoms.length; j += 1) {
+        if (bonded(i, j)) continue;
+        const score = scoreOf(atoms[i], atoms[j], i, j);
+        if (score == null) continue;
+        if (!best || score > best.score || (score === best.score && (i < best.i || (i === best.i && j < best.j)))) {
+          best = { i, j, score };
+        }
+      }
+    }
+    return best;
+  }
+
+  while (true) {
+    const best = pick((a, b, i, j) => {
+      if (bondClass(a, b) !== "ionic") return null;
+      const metal = a.kind === "metal" ? a : b;
+      const other = metal === a ? b : a;
+      if (metal.ionicLeft < 1 || other.ionicLeft < 1) return null;
+      if (a.valenceLeft < 1 || b.valenceLeft < 1) return null;
+      const joins = find(i) !== find(j) ? 1000 : 0;
+      return joins + metal.ionicLeft + other.ionicLeft;
+    });
+    if (!best) break;
+    add(best.i, best.j, "ionic", 1);
+  }
+
+  while (true) {
+    const best = pick((a, b, i, j) => {
+      if (bondClass(a, b) !== "covalent") return null;
+      if (a.valenceLeft < 1 || b.valenceLeft < 1) return null;
+      if (find(i) === find(j)) return null;
+      const termA = a.valence === 1;
+      const termB = b.valence === 1;
+      let score = 10000;
+      if (termA !== termB) score += 1000;
+      else if (!termA && !termB) score += 100;
+      const center = termA ? b : termB ? a : a.valenceLeft >= b.valenceLeft ? a : b;
+      return score + center.valenceLeft * 10 + Math.min(a.valenceLeft, b.valenceLeft);
+    });
+    if (!best) break;
+    add(best.i, best.j, "covalent", 1);
+  }
+
+  while (true) {
+    const best = pick((a, b) => {
+      if (bondClass(a, b) !== "covalent") return null;
+      if (a.valenceLeft < 2 || b.valenceLeft < 2) return null;
+      return a.valenceLeft + b.valenceLeft;
+    });
+    if (!best) break;
+    add(best.i, best.j, "covalent", 1);
+  }
+
+  const metalCount = atoms.filter((atom) => atom.kind === "metal").length;
+  const metalTarget = Math.min(4, Math.max(0, metalCount - 1));
+  const metalDegree = atoms.map(() => 0);
+  for (const bond of bonds) {
+    if (bond.kind === "metallic") {
+      metalDegree[bond.i] += 1;
+      metalDegree[bond.j] += 1;
+    }
+  }
+  while (true) {
+    const best = pick((a, b, i, j) => {
+      if (bondClass(a, b) !== "metallic") return null;
+      if (a.metalLeft < 1 || b.metalLeft < 1) return null;
+      const joins = find(i) !== find(j);
+      const hungry = metalDegree[i] < metalTarget || metalDegree[j] < metalTarget;
+      if (!joins && !hungry) return null;
+      return (joins ? 1000 : 0) + (metalTarget - metalDegree[i]) + (metalTarget - metalDegree[j]);
+    });
+    if (!best) break;
+    add(best.i, best.j, "metallic", 1);
+    metalDegree[best.i] += 1;
+    metalDegree[best.j] += 1;
+  }
+
+  for (const bond of bonds) {
+    if (bond.kind !== "covalent") continue;
+    const cap = maxCovalentOrder(atoms[bond.i], atoms[bond.j]);
+    while (bond.order < cap && atoms[bond.i].valenceLeft >= 1 && atoms[bond.j].valenceLeft >= 1) {
+      bond.order += 1;
+      atoms[bond.i].valenceLeft -= 1;
+      atoms[bond.j].valenceLeft -= 1;
+    }
+  }
+
+  const components = new Set(atoms.map((_, index) => find(index)));
+  const impossible = atoms.length > 1 && components.size > 1;
+  const reason = impossible ? "No primary bond joins every atom into one molecule." : "";
+  layout(atoms, bonds, em);
+  return finish(atoms, bonds, impossible, reason, em);
+}
+
+function finish(atoms, bonds, impossible, reason, em) {
+  for (const bond of bonds) {
+    bond.length = idealLength(atoms[bond.i], atoms[bond.j], bond.kind, bond.order, em);
+    bond.label = bondLabel(bond.kind, bond.order);
+  }
+  const meanLength = bonds.length
+    ? bonds.reduce((sum, bond) => sum + bond.length, 0) / bonds.length
+    : null;
+  const shape = impossible && atoms.length > 1 ? "Fragments" : shapeName(atoms, bonds);
+  return {
+    impossible,
+    reason,
+    shape,
+    atoms: atoms.map((atom) => ({
+      elementId: atom.elementId,
+      name: atom.name,
+      family: atom.family,
+      isotope: atom.isotope,
+      radius: atom.radius,
+      x: atom.x,
+      y: atom.y,
+      z: atom.z,
+    })),
+    bonds: bonds.map((bond) => ({
+      i: bond.i,
+      j: bond.j,
+      kind: bond.kind,
+      order: bond.order,
+      label: bond.label,
+      length: bond.length,
+    })),
+    meanLength,
+  };
+}
+
+function shapeName(atoms, bonds) {
+  if (atoms.length === 1) return "Single atom";
+  if (atoms.length === 2) return "Linear";
+  const neighbors = atoms.map(() => []);
+  for (const bond of bonds) {
+    neighbors[bond.i].push(bond.j);
+    neighbors[bond.j].push(bond.i);
+  }
+  let root = 0;
+  for (let i = 1; i < atoms.length; i += 1) {
+    const richer = neighbors[i].length > neighbors[root].length;
+    const tie = neighbors[i].length === neighbors[root].length;
+    const preferNonmetal = tie && atoms[root].kind === "metal" && atoms[i].kind !== "metal";
+    if (richer || preferNonmetal) root = i;
+  }
+  const local = vsepr(neighbors[root].length, steerFor(atoms[root], neighbors[root].length));
+  const degrees = neighbors.map((list) => list.length);
+  const path = bonds.length === atoms.length - 1 && degrees.every((degree) => degree <= 2);
+  if (path) {
+    const bent = atoms.some((atom, index) => degrees[index] === 2 && steerFor(atom, 2) > 0);
+    return bent ? local : "Linear";
+  }
+  return local;
+}
+
+function steerFor(atom, bondCount) {
+  const unused = atom.kind === "metal" ? 0 : Math.max(0, atom.valenceLeft);
+  const steric = Math.min(Math.max(bondCount, 4), bondCount + atom.lone + unused);
+  return Math.max(0, steric - bondCount);
+}
+
+function vsepr(neighbors, lone) {
+  const steric = neighbors + lone;
+  if (neighbors === 2 && steric === 2) return "Linear";
+  if (neighbors === 2 && steric === 3) return "Bent";
+  if (neighbors === 2 && steric === 4) return "Bent";
+  if (neighbors === 2 && steric === 5) return "Linear";
+  if (neighbors === 3 && steric === 3) return "Trigonal planar";
+  if (neighbors === 3 && steric === 4) return "Trigonal pyramidal";
+  if (neighbors === 3 && steric === 5) return "T-shaped";
+  if (neighbors === 4 && steric === 4) return "Tetrahedral";
+  if (neighbors === 4 && steric === 5) return "Seesaw";
+  if (neighbors === 4 && steric === 6) return "Square planar";
+  if (neighbors === 5 && steric === 5) return "Trigonal bipyramidal";
+  if (neighbors === 6) return "Octahedral";
+  if (neighbors >= 7) return "Cluster";
+  return "Branched";
+}
+
+function placeApart(atoms) {
+  atoms.forEach((atom, index) => {
+    atom.x = (index - (atoms.length - 1) / 2) * 1.8;
+    atom.y = 0;
+    atom.z = 0;
+  });
+}
+
+function layout(atoms, bonds, em) {
+  if (atoms.length === 1 || bonds.length === 0) {
+    placeApart(atoms);
+    return;
+  }
+  const groups = new Map();
+  const seen = new Set();
+  const adjacency = atoms.map(() => []);
+  for (const bond of bonds) {
+    adjacency[bond.i].push(bond.j);
+    adjacency[bond.j].push(bond.i);
+    bond.length = idealLength(atoms[bond.i], atoms[bond.j], bond.kind, bond.order, em);
+  }
+  for (let start = 0; start < atoms.length; start += 1) {
+    if (seen.has(start)) continue;
+    const group = [];
+    const queue = [start];
+    seen.add(start);
+    while (queue.length) {
+      const current = queue.shift();
+      group.push(current);
+      for (const next of adjacency[current]) {
+        if (!seen.has(next)) {
+          seen.add(next);
+          queue.push(next);
+        }
+      }
+    }
+    groups.set(start, group);
+  }
+
+  let cursor = 0;
+  for (const group of groups.values()) {
+    const localBonds = bonds.filter((bond) => group.includes(bond.i) && group.includes(bond.j));
+    embedGroup(atoms, group, localBonds);
+    let minX = Infinity;
+    let maxX = -Infinity;
+    for (const index of group) {
+      minX = Math.min(minX, atoms[index].x);
+      maxX = Math.max(maxX, atoms[index].x);
+    }
+    const shift = cursor - minX;
+    for (const index of group) atoms[index].x += shift;
+    cursor += maxX - minX + 1.6;
+  }
+  recenter(atoms);
+}
+
+function embedGroup(atoms, group, bonds) {
+  const indexOf = new Map(group.map((index, order) => [index, order]));
+  const adjacency = group.map(() => []);
+  for (const bond of bonds) {
+    adjacency[indexOf.get(bond.i)].push(bond);
+    adjacency[indexOf.get(bond.j)].push(bond);
+  }
+
+  let root = group[0];
+  for (const index of group) {
+    const here = adjacency[indexOf.get(index)].length;
+    const there = adjacency[indexOf.get(root)].length;
+    const prefer = here === there && atoms[root].kind === "metal" && atoms[index].kind !== "metal";
+    if (here > there || prefer) root = index;
+  }
+  const placed = new Set();
+  atoms[root].x = 0;
+  atoms[root].y = 0;
+  atoms[root].z = 0;
+  placed.add(root);
+  const queue = [root];
+  while (queue.length) {
+    const current = queue.shift();
+    const bonded = adjacency[indexOf.get(current)];
+    const open = bonded.filter((bond) => !placed.has(bond.i === current ? bond.j : bond.i));
+    if (open.length === 0) {
+      for (const bond of bonded) {
+        const other = bond.i === current ? bond.j : bond.i;
+        if (!queue.includes(other) && placed.has(other)) continue;
+      }
+      continue;
+    }
+    const parentBond = bonded.find((bond) => {
+      const other = bond.i === current ? bond.j : bond.i;
+      return placed.has(other) && other !== current;
+    });
+    const bondCount = open.length + (parentBond ? 1 : 0);
+    const steer = steerFor(atoms[current], bondCount) + (atoms[current].kind === "metal" && bondCount === 3 ? 1 : 0);
+    const dirs = directionsFor(bondCount, steer);
+    const bondSlots = dirs.slice(Math.min(steer, Math.max(0, dirs.length - bondCount)));
+    let slot = 0;
+    let rotation = identity();
+    if (parentBond) {
+      const parent = parentBond.i === current ? parentBond.j : parentBond.i;
+      const toward = normalize([
+        atoms[parent].x - atoms[current].x,
+        atoms[parent].y - atoms[current].y,
+        atoms[parent].z - atoms[current].z,
+      ]);
+      rotation = rotationFromTo(bondSlots[0] || [1, 0, 0], toward);
+      slot = 1;
+    }
+    for (const bond of open) {
+      const other = bond.i === current ? bond.j : bond.i;
+      const local = bondSlots[Math.min(slot, bondSlots.length - 1)] || [1, 0, 0];
+      const world = transform(rotation, local);
+      const length = bond.length || 1;
+      atoms[other].x = atoms[current].x + world[0] * length;
+      atoms[other].y = atoms[current].y + world[1] * length;
+      atoms[other].z = atoms[current].z + world[2] * length;
+      placed.add(other);
+      queue.push(other);
+      slot += 1;
+    }
+  }
+
+  const snapshot = group.map((index) => [atoms[index].x, atoms[index].y, atoms[index].z]);
+  const before = minAngle(atoms, bonds);
+  for (let iter = 0; iter < 10; iter += 1) {
+    for (const bond of bonds) {
+      const a = atoms[bond.i];
+      const b = atoms[bond.j];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const dz = b.z - a.z;
+      const dist = Math.hypot(dx, dy, dz) || 1e-6;
+      const shift = ((dist - bond.length) / dist) * 0.18;
+      a.x += dx * shift;
+      a.y += dy * shift;
+      a.z += dz * shift;
+      b.x -= dx * shift;
+      b.y -= dy * shift;
+      b.z -= dz * shift;
+    }
+  }
+  if (before > 70 && minAngle(atoms, bonds) < 40) {
+    group.forEach((index, order) => {
+      atoms[index].x = snapshot[order][0];
+      atoms[index].y = snapshot[order][1];
+      atoms[index].z = snapshot[order][2];
+    });
+  }
+}
+
+function minAngle(atoms, bonds) {
+  const neighbors = atoms.map(() => []);
+  for (const bond of bonds) {
+    neighbors[bond.i].push(bond.j);
+    neighbors[bond.j].push(bond.i);
+  }
+  let worst = 180;
+  for (let center = 0; center < atoms.length; center += 1) {
+    const list = neighbors[center];
+    for (let a = 0; a < list.length; a += 1) {
+      for (let b = a + 1; b < list.length; b += 1) {
+        const va = [
+          atoms[list[a]].x - atoms[center].x,
+          atoms[list[a]].y - atoms[center].y,
+          atoms[list[a]].z - atoms[center].z,
+        ];
+        const vb = [
+          atoms[list[b]].x - atoms[center].x,
+          atoms[list[b]].y - atoms[center].y,
+          atoms[list[b]].z - atoms[center].z,
+        ];
+        const denom = Math.hypot(...va) * Math.hypot(...vb) || 1;
+        const dot = (va[0] * vb[0] + va[1] * vb[1] + va[2] * vb[2]) / denom;
+        const angle = Math.acos(Math.min(1, Math.max(-1, dot))) * (180 / Math.PI);
+        worst = Math.min(worst, angle);
+      }
+    }
+  }
+  return worst;
+}
+
+function directionsFor(bondCount, lone) {
+  const steric = Math.min(8, Math.max(bondCount, bondCount + lone));
+  if (steric <= 1) return [[1, 0, 0]];
+  if (steric === 2) return [[1, 0, 0], [-1, 0, 0]];
+  if (steric === 3) {
+    return [
+      [1, 0, 0],
+      [-0.5, 0.86602540378, 0],
+      [-0.5, -0.86602540378, 0],
+    ];
+  }
+  if (steric === 4) {
+    const s = 1 / Math.sqrt(3);
+    return [
+      [s, s, s],
+      [s, -s, -s],
+      [-s, s, -s],
+      [-s, -s, s],
+    ];
+  }
+  if (steric === 5) {
+    return [
+      [0, 1, 0],
+      [0, -1, 0],
+      [1, 0, 0],
+      [-0.5, 0, 0.86602540378],
+      [-0.5, 0, -0.86602540378],
+    ];
+  }
+  if (steric === 6) {
+    return [
+      [1, 0, 0],
+      [-1, 0, 0],
+      [0, 1, 0],
+      [0, -1, 0],
+      [0, 0, 1],
+      [0, 0, -1],
+    ];
+  }
+  const points = [];
+  const golden = Math.PI * (3 - Math.sqrt(5));
+  for (let i = 0; i < steric; i += 1) {
+    const y = 1 - (i / (steric - 1)) * 2;
+    const ring = Math.sqrt(1 - y * y);
+    const theta = golden * i;
+    points.push([Math.cos(theta) * ring, y, Math.sin(theta) * ring]);
+  }
+  return points;
+}
+
+function recenter(atoms) {
+  const c = atoms.reduce((sum, atom) => [sum[0] + atom.x, sum[1] + atom.y, sum[2] + atom.z], [0, 0, 0]);
+  c[0] /= atoms.length;
+  c[1] /= atoms.length;
+  c[2] /= atoms.length;
+  for (const atom of atoms) {
+    atom.x -= c[0];
+    atom.y -= c[1];
+    atom.z -= c[2];
+  }
+}
+
+function normalize(v) {
+  const m = Math.hypot(v[0], v[1], v[2]) || 1;
+  return [v[0] / m, v[1] / m, v[2] / m];
+}
+
+function identity() {
+  return [
+    [1, 0, 0],
+    [0, 1, 0],
+    [0, 0, 1],
+  ];
+}
+
+function transform(matrix, v) {
+  return [
+    matrix[0][0] * v[0] + matrix[0][1] * v[1] + matrix[0][2] * v[2],
+    matrix[1][0] * v[0] + matrix[1][1] * v[1] + matrix[1][2] * v[2],
+    matrix[2][0] * v[0] + matrix[2][1] * v[1] + matrix[2][2] * v[2],
+  ];
+}
+
+function rotationFromTo(from, to) {
+  const a = normalize(from);
+  const b = normalize(to);
+  const c = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  if (c > 0.9999) return identity();
+  if (c < -0.9999) {
+    const axis = Math.abs(a[0]) < 0.9 ? normalizeVec(cross(a, [1, 0, 0])) : normalizeVec(cross(a, [0, 1, 0]));
+    return rotationAround(axis, Math.PI);
+  }
+  const v = cross(a, b);
+  const k = 1 / (1 + c);
+  return [
+    [c + v[0] * v[0] * k, v[0] * v[1] * k - v[2], v[0] * v[2] * k + v[1]],
+    [v[1] * v[0] * k + v[2], c + v[1] * v[1] * k, v[1] * v[2] * k - v[0]],
+    [v[2] * v[0] * k - v[1], v[2] * v[1] * k + v[0], c + v[2] * v[2] * k],
+  ];
+}
+
+function normalizeVec(v) {
+  return normalize(v);
+}
+
+function cross(a, b) {
+  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+}
+
+function rotationAround(axis, angle) {
+  const [x, y, z] = axis;
+  const co = Math.cos(angle);
+  const si = Math.sin(angle);
+  const ic = 1 - co;
+  return [
+    [co + x * x * ic, x * y * ic - z * si, x * z * ic + y * si],
+    [y * x * ic + z * si, co + y * y * ic, y * z * ic - x * si],
+    [z * x * ic - y * si, z * y * ic + x * si, co + z * z * ic],
+  ];
+}
+
+for (const id of Object.keys(ELEMENTS_BY_ID)) {
+  if (!BONDING[id]) throw new Error(`${id} has no bonding record.`);
+}

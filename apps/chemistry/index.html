@@ -12,11 +12,34 @@
       <header class="top">
         <p class="eyebrow">Seedlings · Chemistry</p>
         <h1>Bench</h1>
-        <p class="lede">Assemble a molecule from the periodic table, then post temperature, pressure, and a regional constant. Inside the envelope the vector is flat. Outside it, a listed failure and no stand-in numbers.</p>
+        <p class="lede">Assemble a molecule from the periodic table, then post temperature, pressure, and a regional constant. The preview draws its primary bonds in three dimensions. Inside the envelope the vector is flat. Outside it, a listed failure and no stand-in numbers.</p>
       </header>
 
       <main class="bench">
         <section id="palette" class="panel" aria-labelledby="palette-title"></section>
+
+        <section id="preview" class="panel" aria-labelledby="preview-title">
+          <div class="panel-head">
+            <h2 id="preview-title">Molecule preview</h2>
+            <p id="preview-shape" class="hint">Assemble a molecule to see it.</p>
+          </div>
+          <div class="stage">
+            <canvas id="preview-canvas" aria-label="Three-dimensional molecule"></canvas>
+            <p id="preview-warn" class="preview-warn" hidden></p>
+            <p id="preview-tip" class="preview-tip" hidden></p>
+          </div>
+          <div class="preview-meta">
+            <ul class="bond-key" aria-label="Bond colours">
+              <li><i class="swatch single"></i>Covalent single</li>
+              <li><i class="swatch double"></i>Covalent double</li>
+              <li><i class="swatch triple"></i>Covalent triple</li>
+              <li><i class="swatch ionic"></i>Ionic</li>
+              <li><i class="swatch metallic"></i>Metallic</li>
+            </ul>
+            <p id="preview-length" class="hint" hidden></p>
+          </div>
+          <p class="hint">Drag to turn the molecule. Scroll to zoom. Hover a bond to read its type. Bond length follows the electromagnetic pin.</p>
+        </section>
 
         <section id="assembly" class="panel" aria-labelledby="assembly-title">
           <div class="panel-head">
@@ -74,7 +97,7 @@
               </span>
             </div>
             <input id="electromagnetic" type="range" min="25" max="250" step="1" value="100" aria-label="Electromagnetic interaction slider">
-            <p class="hint">Stub pin for charge, bonding, and reactivity. Not an envelope axis.</p>
+            <p class="hint">Stub pin for charge, bonding, and reactivity. It shortens or lengthens the bonds in the preview. Not an envelope axis.</p>
           </div>
 
           <div class="control">

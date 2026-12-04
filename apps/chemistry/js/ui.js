@@ -9,6 +9,8 @@ import {
   VECTOR_FIELDS,
   band,
 } from "./atlas.js";
+import { buildGeometry } from "./geometry.js";
+import { mountPreview } from "./preview.js";
 import { simulate } from "./simulate.js";
 
 const MAX_COUNT = 8;
@@ -24,6 +26,13 @@ const assayBody = document.querySelector("#assay-body");
 const nameInput = document.querySelector("#display-name");
 const sharedLoad = document.querySelector("#shared-load");
 const clearButton = document.querySelector("#clear");
+const previewRoot = document.querySelector("#preview");
+const previewWarn = document.querySelector("#preview-warn");
+const previewShape = document.querySelector("#preview-shape");
+const previewLength = document.querySelector("#preview-length");
+const previewCanvas = document.querySelector("#preview-canvas");
+const previewView = mountPreview(previewCanvas, document.querySelector("#preview-tip"));
+let previewKey = "";
 
 const temperature = document.querySelector("#temperature");
 const temperatureNum = document.querySelector("#temperature-num");
@@ -353,9 +362,11 @@ function renderReadout() {
     readout.classList.add("failure");
     summary.textContent = `Bench error. ${error.message}`;
     assayBody.innerHTML = "";
+    syncPreview(null);
     return;
   }
 
+  syncPreview(result);
   syncName(result);
   const name = chosenName(result);
   const text = summaryText(result, name);
@@ -438,6 +449,52 @@ function renderReadout() {
   assayBody.innerHTML = `${identityBlock}${posted}
     <p class="position">${esc(envelopeLine)} ${esc(positionSentence(result))}</p>
     ${verdict}${vectorBlock}${notesBlock(result.notes)}${composition}${reactions}${finePrint()}`;
+}
+
+function syncPreview(result) {
+  if (!result) {
+    previewView.show({ atoms: [], bonds: [] }, { refit: true });
+    previewKey = "";
+    setPreviewWarn("");
+    previewShape.textContent = "Assemble a molecule to see it.";
+    previewLength.hidden = true;
+    previewRoot.dataset.warn = "";
+    previewRoot.dataset.shape = "";
+    previewRoot.dataset.meanLength = "";
+    previewRoot.dataset.bonds = "";
+    previewCanvas.setAttribute("aria-label", "Three-dimensional molecule. Empty.");
+    return;
+  }
+  const model = buildGeometry(rows, result.environment.electromagnetic);
+  const key = rows.map((row) => `${row.elementId}:${row.count}:${row.isotope}`).join("|");
+  previewView.show(model, { refit: key !== previewKey });
+  previewKey = key;
+  const impossible = !result.empty && (model.impossible || result.envelope?.empty);
+  const unstable = !result.empty && !impossible && !result.inside;
+  const warn = impossible ? "impossible" : unstable ? "unstable" : "";
+  setPreviewWarn(warn);
+  const caption = result.empty
+    ? "Assemble a molecule to see it."
+    : model.impossible
+      ? model.reason
+      : result.envelope?.empty
+        ? "No temperature and pressure can hold this."
+        : model.shape;
+  previewShape.textContent = caption;
+  previewLength.hidden = model.meanLength == null;
+  previewLength.textContent = model.meanLength == null ? "" : `Mean bond length ${model.meanLength.toFixed(2)}`;
+  previewRoot.dataset.warn = warn;
+  previewRoot.dataset.shape = model.shape;
+  previewRoot.dataset.meanLength = model.meanLength == null ? "" : model.meanLength.toFixed(3);
+  previewRoot.dataset.bonds = model.bonds.map((bond) => bond.label).join("|");
+  const warningText = warn === "impossible" ? " Molecule impossible." : warn === "unstable" ? " Molecule unstable." : "";
+  previewCanvas.setAttribute("aria-label", `Three-dimensional molecule. ${caption}.${warningText}`);
+}
+
+function setPreviewWarn(kind) {
+  previewWarn.hidden = kind !== "impossible" && kind !== "unstable";
+  previewWarn.className = `preview-warn ${kind}`;
+  previewWarn.textContent = kind === "impossible" ? "Molecule impossible" : kind === "unstable" ? "Molecule unstable" : "";
 }
 
 function notesBlock(notes) {

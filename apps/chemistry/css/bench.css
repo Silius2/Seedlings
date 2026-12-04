@@ -103,12 +103,14 @@ h1 {
   grid-template-columns: minmax(0, 1.15fr) minmax(260px, 0.9fr) minmax(280px, 1fr);
   grid-template-areas:
     "palette palette palette"
+    "preview preview preview"
     "assembly environment assay";
   gap: 14px;
   align-items: start;
 }
 
 #palette { grid-area: palette; }
+#preview { grid-area: preview; }
 #assembly { grid-area: assembly; }
 #environment { grid-area: environment; }
 #readout { grid-area: assay; }
@@ -499,11 +501,103 @@ input[type="range"] {
 
 .slip .hint { color: var(--paper-muted); }
 
+.stage {
+  position: relative;
+  height: 320px;
+  margin-top: 8px;
+  border: 1px solid #3a3128;
+  background: #120e0b;
+  overflow: hidden;
+}
+
+#preview-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: grab;
+  touch-action: none;
+}
+
+#preview-canvas:active { cursor: grabbing; }
+
+.preview-warn {
+  position: absolute;
+  z-index: 3;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 6px 14px;
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.preview-warn.unstable {
+  background: #f0c14a;
+  color: #2a2108;
+}
+
+.preview-warn.impossible {
+  background: #9d2a18;
+  color: #fff8f4;
+}
+
+.preview-tip {
+  position: absolute;
+  z-index: 2;
+  margin: 0;
+  padding: 3px 7px;
+  background: #f4ecdc;
+  color: #241c14;
+  font-size: 0.78rem;
+  pointer-events: none;
+}
+
+.preview-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 16px;
+  align-items: center;
+  margin-top: 8px;
+}
+
+.bond-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.swatch {
+  display: inline-block;
+  width: 22px;
+  height: 0;
+  margin-right: 6px;
+  vertical-align: middle;
+  border-top: 3px solid #efe2cf;
+}
+
+.swatch.double { border-top: 4px double #4c8dff; }
+.swatch.triple { border-top: 3px solid #c86bff; box-shadow: 0 -4px 0 #c86bff, 0 3px 0 #c86bff; height: 4px; border: 0; background: #c86bff; }
+.swatch.ionic { border-top-color: #3dbe7a; }
+.swatch.metallic { border-top-color: #e3a04a; border-top-width: 4px; }
+
+#preview .hint { margin: 6px 0 0; }
+
 @media (max-width: 960px) {
   .bench {
     grid-template-columns: 1fr;
     grid-template-areas:
       "palette"
+      "preview"
       "assembly"
       "environment"
       "assay";
