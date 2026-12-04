@@ -326,7 +326,10 @@ select:focus-visible {
 }
 
 .field input,
-.field select { width: 100%; }
+.field select,
+.field textarea { width: 100%; }
+
+textarea { font: inherit; color: inherit; }
 
 .hint { margin: 3px 0 0; }
 .unused { margin: 8px 0 0; padding-left: 1.1rem; }
@@ -368,8 +371,9 @@ input[type="range"] {
 
 .summary {
   margin: 8px 0 12px;
-  font-size: 1.02rem;
-  line-height: 1.45;
+  font-size: 1.45rem;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
 }
 
 .identity {
@@ -623,6 +627,95 @@ input[type="range"] {
   line-height: 1.45;
   white-space: pre-line;
 }
+
+.catalog {
+  margin-top: 10px;
+  max-height: 460px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.catalog details {
+  border: 1px solid var(--line);
+  background: #1a1612;
+}
+
+.catalog summary {
+  cursor: pointer;
+  padding: 7px 8px;
+  font-size: 0.74rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #e4c39a;
+}
+
+.catalog summary .hint {
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.catalog-items {
+  list-style: none;
+  margin: 0;
+  padding: 0 6px 6px;
+}
+
+.catalog-items button {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-top: 1px solid #2c261f;
+  padding: 7px 4px;
+  cursor: pointer;
+}
+
+.catalog-items button:hover { background: #2a231c; }
+
+.catalog-items button span {
+  color: var(--hint);
+  font-size: 0.85rem;
+}
+
+.save-molecule {
+  margin-top: 18px;
+  padding-top: 12px;
+  border-top: 1px solid #e4d3b6;
+  display: grid;
+  gap: 8px;
+}
+
+.save-molecule .field { margin-top: 0; }
+
+.save-molecule input,
+.save-molecule textarea {
+  width: 100%;
+  background: #fffaf2;
+  color: var(--paper-ink);
+  border: 1px solid #cbb89a;
+  border-radius: 2px;
+  padding: 8px;
+}
+
+.save-molecule textarea { min-height: 6.5rem; resize: vertical; }
+
+.save-molecule button {
+  justify-self: start;
+  background: #3d2e22;
+  color: #f4ecdc;
+  border: 0;
+  padding: 8px 14px;
+  cursor: pointer;
+}
+
+.save-molecule button:hover { background: #2a2118; }
+
+.slip .formula { color: var(--paper-ink); }
 
 @media (max-width: 960px) {
   .bench {

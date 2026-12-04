@@ -92,6 +92,14 @@ export function compositionOf(choice, assembledRows) {
     if (!ELEMENTS_BY_ID[elementId]) return [];
     return [{ elementId, count: 1, isotope: "common" }];
   }
+  if (choice.startsWith("mix:")) {
+    return choice.slice(4).split("+").flatMap((part) => {
+      const [elementId, countText] = part.split(".");
+      const count = Number(countText);
+      if (!ELEMENTS_BY_ID[elementId] || !(count > 0)) return [];
+      return [{ elementId, count, isotope: "common" }];
+    });
+  }
   const record = SHARED_BY_ID[choice];
   if (!record) return [];
   return Object.keys(record.counts)
@@ -307,6 +315,28 @@ export function balanceSolution(charges, assembledRows, environment) {
       moles: (mass * 1000) / molarMass(rows),
       mass,
     });
+  }
+
+  // Separate metal charges never meet a listed compound, but two metals still
+  // form one metallic alloy. Aetherine and Lattis do this.
+  const metals = Object.entries(spare).filter(([elementId, amount]) => amount > 1e-8 && ATOM[elementId]?.state === "metal");
+  if (metals.length > 1) {
+    const kept = Object.fromEntries(metals);
+    const counts = reducedCounts(kept);
+    const rows = rowsOf(counts);
+    const facts = cohesion(rows, posted.electromagnetic);
+    const postedTemperature = Number(posted.temperature);
+    const broken = facts.impossible || (Number.isFinite(postedTemperature) && postedTemperature > facts.limit);
+    if (!broken) {
+      for (const [elementId] of metals) spare[elementId] = 0;
+      const mass = metals.reduce((sum, [elementId, amount]) => sum + (amount * (ATOM[elementId]?.mass || 1)) / 1000, 0);
+      made.push({
+        name: elementFormula(rows),
+        counts,
+        moles: (mass * 1000) / molarMass(rows),
+        mass,
+      });
+    }
   }
 
   for (const [elementId, amount] of Object.entries(spare)) {

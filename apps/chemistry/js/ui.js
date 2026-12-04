@@ -1,9 +1,7 @@
 import {
-  CONTAINMENT_GLOSS,
+  ELEMENTS,
   ELEMENTS_BY_ID,
   FAMILIES,
-  HAZARD_GLOSS,
-  SHARED_BY_ID,
   SHARED_MOLECULES,
   TABLE_SEATS,
   VECTOR_FIELDS,
@@ -14,19 +12,20 @@ import { mountPreview } from "./preview.js";
 import { simulate } from "./simulate.js";
 import { balanceSolution } from "./solution.js";
 
-const MAX_COUNT = 8;
 const P_MIN = 0.01;
 const P_MAX = 500;
+const PRIVATE_KEY = "seedlings-chemistry-private";
 
 const palette = document.querySelector("#palette");
-const formula = document.querySelector("#formula");
-const constituents = document.querySelector("#constituents");
+const moleculeSearch = document.querySelector("#molecule-search");
+const moleculeList = document.querySelector("#molecule-list");
 const readout = document.querySelector("#readout");
 const summary = document.querySelector("#live-summary");
 const assayBody = document.querySelector("#assay-body");
-const nameInput = document.querySelector("#display-name");
-const sharedLoad = document.querySelector("#shared-load");
-const clearButton = document.querySelector("#clear");
+const saveForm = document.querySelector("#save-molecule");
+const saveName = document.querySelector("#save-name");
+const saveNote = document.querySelector("#save-note");
+const saveStatus = document.querySelector("#save-status");
 const previewRoot = document.querySelector("#preview");
 const previewShape = document.querySelector("#preview-shape");
 const previewLength = document.querySelector("#preview-length");
@@ -39,7 +38,8 @@ const previewView = mountPreview(previewCanvas, document.querySelector("#preview
 const chargesBox = document.querySelector("#charges");
 const solutionFormula = document.querySelector("#solution-formula");
 let previewKey = "";
-let charges = [{ choice: "", mass: "1" }];
+let charges = [];
+let assayed = null;
 
 const temperature = document.querySelector("#temperature");
 const temperatureNum = document.querySelector("#temperature-num");
@@ -49,8 +49,6 @@ const electromagnetic = document.querySelector("#electromagnetic");
 const electromagneticNum = document.querySelector("#electromagnetic-num");
 const mass = document.querySelector("#mass");
 const massNum = document.querySelector("#mass-num");
-
-let rows = [];
 
 const SUBSCRIPT = ["₀", "₁", "₂", "₃", "₄", "₅", "₆", "₇", "₈", "₉"];
 
@@ -127,7 +125,11 @@ function buildPalette() {
 }
 
 function paintSelection() {
-  const chosen = new Set(rows.map((row) => row.elementId));
+  const chosen = new Set(
+    charges
+      .filter((charge) => charge.choice.startsWith("native:"))
+      .map((charge) => charge.choice.slice("native:".length)),
+  );
   for (const button of palette.querySelectorAll("[data-add]")) {
     const on = chosen.has(button.dataset.add);
     button.classList.toggle("in-formula", on);
@@ -135,214 +137,97 @@ function paintSelection() {
   }
 }
 
-function sharedOptionsMarkup(selected) {
-  const natives = ["el_ferron", "el_aetherine", "el_cuprel", "el_nullon"]
-    .map((id) => {
-      const element = ELEMENTS_BY_ID[id];
-      const value = `native:${id}`;
-      return `<option value="${value}" ${selected === value ? "selected" : ""}>${esc(element.name)} native</option>`;
-    })
-    .join("");
-  const shared = SHARED_MOLECULES.map((molecule) => {
-    const formulaText = Object.keys(molecule.counts)
-      .sort()
-      .map((id) => `${ELEMENTS_BY_ID[id].name}${subscript(molecule.counts[id])}`)
-      .join(" ");
-    return `<option value="${molecule.id}" ${selected === molecule.id ? "selected" : ""}>${esc(molecule.name)} · ${esc(formulaText)}</option>`;
-  }).join("");
-  return `<option value="" ${selected ? "" : "selected"}>Assembled formula</option><optgroup label="Elemental">${natives}</optgroup><optgroup label="Molecules">${shared}</optgroup>`;
-}
-
-function buildSharedOptions() {
-  sharedLoad.innerHTML = sharedOptionsMarkup("");
-}
-
-function countsOf(source) {
-  const counts = {};
-  for (const row of source) counts[row.elementId] = (counts[row.elementId] || 0) + row.count;
-  return counts;
-}
-
-function countKey(counts) {
+function formulaOfCounts(counts) {
   return Object.keys(counts)
-    .sort()
-    .map((id) => `${id}=${counts[id]}`)
-    .join("&");
-}
-
-function matchingChoice() {
-  if (rows.length === 0) return "";
-  if (rows.some((row) => row.isotope === "rare")) return "";
-  const counts = countsOf(rows);
-  const key = countKey(counts);
-  const shared = SHARED_MOLECULES.find((molecule) => countKey(molecule.counts) === key);
-  if (shared) return shared.id;
-  const ids = Object.keys(counts);
-  const pairs = new Set(["el_hydrol", "el_fulmin", "el_pyron", "el_halex"]);
-  if (ids.length === 1 && counts[ids[0]] === 1 && !pairs.has(ids[0])) return `native:${ids[0]}`;
-  return "";
-}
-
-function autoName() {
-  const counts = countsOf(rows);
-  return Object.entries(counts)
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .map(([id]) => ELEMENTS_BY_ID[id].name)
-    .join("–");
-}
-
-function syncName(result) {
-  if (!result.identity) {
-    if (document.activeElement !== nameInput) nameInput.value = "";
-    nameInput.readOnly = true;
-    nameInput.placeholder = "Name appears with a formula";
-    nameInput.dataset.mode = "empty";
-    return;
-  }
-  if (result.identity.scope === "shared") {
-    nameInput.readOnly = true;
-    nameInput.dataset.mode = "shared";
-    nameInput.value = result.identity.name;
-    nameInput.placeholder = "";
-    return;
-  }
-  nameInput.readOnly = false;
-  nameInput.placeholder = autoName();
-  if (nameInput.dataset.mode !== "seed" && document.activeElement !== nameInput) {
-    nameInput.value = "";
-  }
-  nameInput.dataset.mode = "seed";
-}
-
-function chosenName(result) {
-  if (!result.identity) return "";
-  if (result.identity.scope === "shared") return result.identity.name;
-  return nameInput.value.trim() || autoName();
-}
-
-function addElement(elementId) {
-  const existing = rows.find((row) => row.elementId === elementId && row.isotope === "common");
-  if (existing) {
-    if (existing.count < MAX_COUNT) existing.count += 1;
-  } else {
-    rows.push({ elementId, count: 1, isotope: "common" });
-  }
-  renderAssembly();
-  renderReadout();
-}
-
-function loadChoice(value) {
-  nameInput.dataset.mode = "";
-  if (value.startsWith("native:")) {
-    rows = [{ elementId: value.slice("native:".length), count: 1, isotope: "common" }];
-  } else if (SHARED_BY_ID[value]) {
-    const counts = SHARED_BY_ID[value].counts;
-    rows = Object.keys(counts)
-      .sort()
-      .map((elementId) => ({ elementId, count: counts[elementId], isotope: "common" }));
-  }
-  renderAssembly();
-  renderReadout();
-}
-
-function renderFormula() {
-  if (rows.length === 0) {
-    formula.textContent = "No formula yet.";
-    return;
-  }
-  formula.innerHTML = rows
-    .map((row) => {
-      const name = esc(ELEMENTS_BY_ID[row.elementId].name);
-      const mark = row.isotope === "rare" ? "*" : "";
-      return `${name}<sub>${subscript(row.count)}</sub>${mark}`;
-    })
+    .sort((a, b) => ELEMENTS_BY_ID[a].name.localeCompare(ELEMENTS_BY_ID[b].name))
+    .map((id) => `${ELEMENTS_BY_ID[id].name}${counts[id] > 1 ? subscript(counts[id]) : ""}`)
     .join(" · ");
 }
 
-function renderRows() {
-  constituents.innerHTML = rows
-    .map((row, index) => {
-      const element = ELEMENTS_BY_ID[row.elementId];
-      const family = FAMILIES[element.family];
-      return `<li class="row" data-index="${index}" style="--swatch: var(--${element.family})">
-        <div>
-          <strong>${esc(element.name)}</strong>
-          <span class="row-meta">${esc(element.id)} · ${esc(family.name)}</span>
-        </div>
-        <div class="stepper">
-          <button type="button" data-op="dec" aria-label="Fewer ${esc(element.name)}" ${row.count <= 1 ? "disabled" : ""}>−</button>
-          <span>${row.count}</span>
-          <button type="button" data-op="inc" aria-label="More ${esc(element.name)}" ${row.count >= MAX_COUNT ? "disabled" : ""}>+</button>
-        </div>
-        <select data-op="isotope" aria-label="${esc(element.name)} isotope">
-          <option value="common" ${row.isotope === "common" ? "selected" : ""}>common</option>
-          <option value="rare" ${row.isotope === "rare" ? "selected" : ""}>rare</option>
-        </select>
-        <button type="button" class="remove" data-op="remove">Remove</button>
-      </li>`;
-    })
-    .join("");
+function chargeOptionsMarkup(selected) {
+  const elements = ELEMENTS.map((element) => {
+    const value = `native:${element.id}`;
+    return `<option value="${value}" ${selected === value ? "selected" : ""}>${esc(element.name)}</option>`;
+  }).join("");
+  const shared = SHARED_MOLECULES.map((molecule) => {
+    const formulaText = formulaOfCounts(molecule.counts);
+    return `<option value="${molecule.id}" ${selected === molecule.id ? "selected" : ""}>${esc(formulaText)}</option>`;
+  }).join("");
+  const saved = loadPrivate().map((item) => {
+    return `<option value="${esc(item.choice)}" ${selected === item.choice ? "selected" : ""}>${esc(item.formula)}</option>`;
+  }).join("");
+  const savedGroup = saved ? `<optgroup label="Saved">${saved}</optgroup>` : "";
+  return `<optgroup label="Elements">${elements}</optgroup><optgroup label="Molecules">${shared}</optgroup>${savedGroup}`;
 }
 
-function renderAssembly() {
-  renderFormula();
-  renderRows();
-  paintSelection();
-  const choice = matchingChoice();
-  if (sharedLoad.value !== choice) sharedLoad.value = choice;
-  if (charges[0].choice !== choice) charges[0].choice = choice;
+function loadPrivate() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(PRIVATE_KEY) || "[]");
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function storePrivate(list) {
+  localStorage.setItem(PRIVATE_KEY, JSON.stringify(list));
+}
+
+function addCharge(choice) {
+  charges.push({ choice, mass: "1" });
   paintCharges();
+  paintSelection();
+  renderReadout();
 }
 
-function mergeRows() {
-  const order = [];
-  const map = new Map();
-  for (const row of rows) {
-    const key = `${row.elementId}:${row.isotope}`;
-    if (!map.has(key)) {
-      map.set(key, { ...row });
-      order.push(key);
-    } else {
-      const kept = map.get(key);
-      kept.count = Math.min(MAX_COUNT, kept.count + row.count);
+function catalogEntries() {
+  const saved = loadPrivate().map((item) => ({
+    choice: item.choice,
+    title: item.name,
+    formula: item.formula,
+    text: `${item.name} ${item.description || ""} ${item.formula}`,
+    category: "Saved",
+  }));
+  const elements = ELEMENTS.map((element) => ({
+    choice: `native:${element.id}`,
+    title: element.name,
+    formula: element.name,
+    text: `${element.name} ${element.epithet} ${element.memorable} ${element.job}`,
+    category: FAMILIES[element.family].name,
+  }));
+  const compounds = SHARED_MOLECULES.map((molecule) => ({
+    choice: molecule.id,
+    title: molecule.name,
+    formula: formulaOfCounts(molecule.counts),
+    text: `${molecule.name} ${formulaOfCounts(molecule.counts)} ${molecule.notes.join(" ")}`,
+    category: "Compounds",
+  }));
+  return [...saved, ...compounds, ...elements];
+}
+
+function renderCatalog() {
+  const query = moleculeSearch.value.trim().toLowerCase();
+  const entries = catalogEntries().filter((entry) => !query || entry.text.toLowerCase().includes(query));
+  const categories = [];
+  for (const entry of entries) {
+    let group = categories.find((item) => item.name === entry.category);
+    if (!group) {
+      group = { name: entry.category, entries: [] };
+      categories.push(group);
     }
+    group.entries.push(entry);
   }
-  rows = order.map((key) => map.get(key));
-}
-
-function positionSentence(result) {
-  const temperatureNow = Math.round(result.environment.temperature);
-  const pressureNow = formatPressure(result.environment.pressure);
-  if (!result.envelope) return "";
-  if (result.envelope.empty) {
-    return "The temperature and pressure limits do not overlap, so there is no legal posting.";
-  }
-  const { tMin, tMax, pMin, pMax } = result.envelope;
-  const temperatureText =
-    result.departure.temperature === "above"
-      ? `Posted ${temperatureNow} K is above ${tMax} K.`
-      : result.departure.temperature === "below"
-        ? `Posted ${temperatureNow} K is below ${tMin} K.`
-        : `${tMax - temperatureNow} K under the hot edge, ${temperatureNow - tMin} K over the cold edge.`;
-  const pressureText =
-    result.departure.pressure === "above"
-      ? `Posted ${pressureNow} is above ${formatPressure(pMax)}.`
-      : result.departure.pressure === "below"
-        ? `Posted ${pressureNow} is below ${formatPressure(pMin)}.`
-        : `Pressure ${pressureNow} is inside ${formatPressure(pMin)}–${formatPressure(pMax)}.`;
-  return `${temperatureText} ${pressureText}`;
-}
-
-function summaryText(result, name) {
-  const env = result.environment;
-  const pin = `electromagnetic ×${env.electromagnetic.toFixed(2)}, mass scale ×${env.massScale.toFixed(2)}`;
-  if (result.empty) {
-    return `No molecule. Posted ${Math.round(env.temperature)} K, ${formatPressure(env.pressure)}, ${pin}.`;
-  }
-  if (!result.inside) {
-    return `Failure ${result.failures.join(", ")}. ${positionSentence(result)} Vector withheld. ${pin}.`;
-  }
-  return `Inside envelope. ${name} (${result.identity.id}) at ${Math.round(env.temperature)} K and ${formatPressure(env.pressure)}. Electrical conductivity ${result.vector.electrical_conductivity}. ${pin}.`;
+  const order = ["Saved", "Compounds", ...Object.values(FAMILIES).map((family) => family.name)];
+  categories.sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name));
+  moleculeList.innerHTML = categories.map((group) => `<details ${query || group.name === "Saved" || group.name === "Compounds" ? "open" : ""}>
+      <summary>${esc(group.name)} <span class="hint">${group.entries.length}</span></summary>
+      <ul class="catalog-items">${group.entries.map((entry) => `<li>
+        <button type="button" data-choose="${esc(entry.choice)}">
+          <strong>${esc(entry.title)}</strong>
+          <span>${esc(entry.formula)}</span>
+        </button>
+      </li>`).join("")}</ul>
+    </details>`).join("") || `<p class="hint">Nothing matches.</p>`;
 }
 
 function meter(field, label, vector, baseline) {
@@ -360,45 +245,55 @@ function meter(field, label, vector, baseline) {
   </div>`;
 }
 
-function tokenList(tokens, gloss) {
-  if (tokens.length === 0) return `<p class="hint">None.</p>`;
-  return `<ul class="tokens">${tokens
-    .map((token) => `<li class="token" title="${esc(gloss[token] || "")}">${esc(token)}</li>`)
-    .join("")}</ul>`;
-}
-
 function renderReadout() {
   const environment = readEnvironment();
-  const solution = balanceSolution(charges, rows, environment);
-  if (!solution.products.some((product) => product.key === assayKey)) assayKey = "";
-  const subject = solution.products.find((product) => product.key === assayKey);
-  const subjectRows = subject ? subject.rows : rows;
-  let result;
+  const solution = balanceSolution(charges, [], environment);
+  if (!solution.products.some((product) => product.key === assayKey)) {
+    assayKey = solution.products[0] ? solution.products[0].key : "";
+  }
+  const subject = solution.products.find((product) => product.key === assayKey) || null;
+  let result = null;
   try {
-    result = simulate(subjectRows, environment);
+    result = subject ? simulate(subject.rows, environment) : null;
   } catch (error) {
-    readout.classList.add("failure");
+    readout.classList.remove("failure");
     summary.textContent = `Bench error. ${error.message}`;
-    assayBody.innerHTML = "";
+    assayBody.innerHTML = `<p>${esc(error.message)}</p>`;
     syncPreview(null, environment);
     return;
   }
 
   syncPreview(solution, environment);
-  syncName(result);
-  const name = subject ? subject.name : chosenName(result);
-  const text = summaryText(result, name);
-  summary.textContent = text;
-  summary.dataset.temperature = String(Math.round(result.environment.temperature));
-  summary.dataset.pressure = String(result.environment.pressure);
-  summary.dataset.electromagnetic = result.environment.electromagnetic.toFixed(2);
-  summary.dataset.massScale = result.environment.massScale.toFixed(2);
-  summary.dataset.status = result.empty ? "empty" : result.inside ? "inside" : "failure";
-  summary.dataset.conductivity = result.vector ? String(result.vector.electrical_conductivity) : "";
-  summary.dataset.molecule = result.identity ? result.identity.id : "";
+  const name = subject ? subject.name : "";
+  assayed = subject ? { name, rows: subject.rows, key: subject.key } : null;
+  if (document.activeElement !== saveName && saveName.dataset.for !== assayKey) {
+    saveName.value = name;
+    saveName.dataset.for = assayKey;
+  }
+  if (document.activeElement !== saveNote && saveNote.dataset.for !== assayKey) {
+    saveNote.value = "";
+    saveNote.dataset.for = assayKey;
+  }
 
-  readout.classList.toggle("failure", !result.empty && !result.inside);
+  summary.textContent = name || "Select a molecule.";
+  summary.dataset.temperature = String(Math.round(environment.temperature));
+  summary.dataset.pressure = String(environment.pressure);
+  summary.dataset.electromagnetic = environment.electromagnetic.toFixed(2);
+  summary.dataset.massScale = environment.massScale.toFixed(2);
+  summary.dataset.molecule = result && result.identity ? result.identity.id : "";
+  summary.dataset.conductivity = result && result.vector ? String(result.vector.electrical_conductivity) : "";
 
+  if (!subject || !result || result.empty) {
+    readout.classList.remove("failure");
+    summary.dataset.status = "empty";
+    assayBody.innerHTML = `<p class="hint">Add an element, then click a molecule in the preview.</p>`;
+    return;
+  }
+
+  const elemental = result.composition.length === 1;
+  const failure = !elemental && !result.inside;
+  readout.classList.toggle("failure", failure);
+  summary.dataset.status = failure ? "failure" : "inside";
   const env = result.environment;
   const posted = `<p class="posted">
       <span>Posted <b id="posted-temperature">${Math.round(env.temperature)}</b> K</span>
@@ -406,80 +301,37 @@ function renderReadout() {
       <span>electromagnetic <b id="posted-electromagnetic">${env.electromagnetic.toFixed(2)}</b></span>
       <span>mass scale <b id="posted-mass">${env.massScale.toFixed(2)}</b></span>
     </p>`;
-
-  const clickHint = subject
-    ? `<p class="flat">Assay of the molecule you clicked in the preview.</p>`
-    : `<p class="flat">Click a molecule in the preview to assay it. Until then this is the assembled formula.</p>`;
-
-  if (result.empty) {
-    assayBody.innerHTML = `${posted}
-      ${clickHint}
-      <p class="position">No molecule is posted, so there is no envelope and no vector. The figures above still follow the controls.</p>
-      ${notesBlock(result.notes)}
-      ${finePrint()}`;
+  const formulaLine = result.composition.map((row) => {
+    const element = ELEMENTS_BY_ID[row.elementId];
+    return `${esc(element.name)}${row.count > 1 ? `<sub>${subscript(row.count)}</sub>` : ""}`;
+  }).join(" · ");
+  if (elemental) {
+    const element = ELEMENTS_BY_ID[result.composition[0].elementId];
+    assayBody.innerHTML = `<p class="formula">${formulaLine}</p>
+      <p class="position">${esc(element.epithet)}. ${esc(element.memorable)}</p>
+      ${posted}
+      <p class="flat">${esc(element.job)}</p>`;
     return;
   }
-
-  const identity = result.identity;
-  const scope = identity.scope === "shared"
-    ? `<span class="badge">shared</span>`
-    : `<span class="badge local">seed-local · ${esc(identity.origin_seed)}</span>`;
-  const identityBlock = `<div class="identity">
-      <span class="name">${esc(name)}</span>
-      <code>${esc(identity.id)}</code>
-      ${scope}
-      <span class="badge">${esc(identity.class)}</span>
-    </div>`;
-
-  const envelope = result.envelope;
-  const envelopeLine = envelope.empty
-    ? `Temperature ${envelope.tMin}–${envelope.tMax} K does not overlap. Pressure ${formatPressure(envelope.pMin)}–${formatPressure(envelope.pMax)}.`
-    : `Temperature ${envelope.tMin}–${envelope.tMax} K · pressure ${formatPressure(envelope.pMin)}–${formatPressure(envelope.pMax)}. Atmosphere ${envelope.atmosphere}.`;
-
-  const verdict = result.inside
-    ? `<p class="verdict ok">Inside envelope</p>`
-    : `<p class="verdict bad">Failure</p>${tokenList(result.failures, HAZARD_GLOSS)}
-       <p>Chemistry does not publish a replacement vector outside the envelope.</p>`;
-
+  const verdict = failure
+    ? `<p class="verdict bad">Outside the range where this molecule holds.</p>`
+    : `<p class="verdict ok">Inside its range</p>`;
   const vectorBlock = result.vector
-    ? `<div class="group">
-        <h3>Industrial vector</h3>
-        ${VECTOR_FIELDS.map(([field, label]) => meter(field, label, result.vector, result.baseline)).join("")}
-        <div class="phase-row"><code>phase_at_reference</code><strong>${esc(result.phase_at_reference)}</strong></div>
-        <p class="flat">Flat at this posting. Moving temperature or pressure inside the envelope does not redraw it.</p>
-      </div>
-      <div class="group"><h3>containment_needs</h3>${tokenList(result.containment_needs, CONTAINMENT_GLOSS)}</div>
-      <div class="group"><h3>hazards</h3>${tokenList(result.hazards, HAZARD_GLOSS)}</div>
-      ${result.conditions.length ? `<div class="group"><h3>Condition at this pin</h3>${tokenList(result.conditions, HAZARD_GLOSS)}</div>` : ""}`
+    ? `<div class="group"><h3>Character</h3>${VECTOR_FIELDS.map(([field, label]) => meter(field, label, result.vector, result.baseline)).join("")}</div>`
     : "";
-
-  const composition = `<div class="group"><h3>Composition</h3><ul class="composition">${result.composition
-    .map((row) => {
-      const element = ELEMENTS_BY_ID[row.elementId];
-      const family = FAMILIES[element.family];
-      return `<li><strong>${esc(element.name)}</strong> ×${row.count} · ${esc(row.isotope)} · ${esc(family.name)}
-        <span class="who">${esc(element.memorable)}</span></li>`;
-    })
-    .join("")}</ul>
-    <p class="flat">Families label elements. They are not a reaction key, and this molecule has no family of its own. Engineering would bind the molecule id, never an element id.</p></div>`;
-
-  const reactions = result.reactions.length
-    ? `<div class="group"><h3>Reaction contracts</h3><ul class="tokens">${result.reactions
-        .map((id) => `<li class="token">${esc(id)}</li>`)
-        .join("")}</ul><p class="flat">Contracts only. This bench does not run a reaction or build a machine.</p></div>`
-    : "";
-
-  assayBody.innerHTML = `${clickHint}${identityBlock}${posted}
-    <p class="position">${esc(envelopeLine)} ${esc(positionSentence(result))}</p>
-    ${verdict}${vectorBlock}${notesBlock(result.notes)}${composition}${reactions}${finePrint()}`;
+  assayBody.innerHTML = `<p class="formula">${formulaLine}</p>
+    ${posted}
+    ${verdict}
+    ${vectorBlock}
+    ${notesBlock(result.notes)}`;
 }
 
 function syncPreview(solution, environment) {
   if (!solution) {
     previewView.show([], { refit: true });
     previewKey = "";
-    previewShape.textContent = "Assemble a formula and a mass.";
-    solutionFormula.textContent = "Enter a formula and a mass.";
+    previewShape.textContent = "Click an element to add it.";
+    solutionFormula.textContent = "Click an element to add it.";
     previewLength.hidden = true;
     previewRoot.dataset.warn = "";
     previewRoot.dataset.shape = "";
@@ -510,9 +362,7 @@ function syncPreview(solution, environment) {
 
   const caption = models.length
     ? models.map((model) => model.label).join(" · ")
-    : rows.length
-      ? "Enter a mass."
-      : "Assemble a formula and a mass.";
+    : "Click an element to add it.";
   previewShape.textContent = caption;
   solutionFormula.textContent = solution.equations.length ? solution.equations.join("\n") : caption;
   const lengths = models.map((model) => model.meanLength).filter((length) => length != null);
@@ -530,13 +380,18 @@ function syncPreview(solution, environment) {
 
 function paintCharges() {
   const structural = charges.map((charge) => charge.choice).join("|");
+  if (charges.length === 0) {
+    chargesBox.dataset.structural = "";
+    chargesBox.innerHTML = `<p class="hint">Click an element on the table. It is added here.</p>`;
+    return;
+  }
   if (chargesBox.dataset.structural !== structural) {
     chargesBox.innerHTML = charges.map((charge, index) => `<div class="charge">
-      <select data-charge="${index}" aria-label="Formula ${index + 1}">${sharedOptionsMarkup(charge.choice)}</select>
+      <select data-charge="${index}" aria-label="Formula ${index + 1}">${chargeOptionsMarkup(charge.choice)}</select>
       <input data-mass="${index}" type="number" min="0" step="any" value="${esc(charge.mass)}" aria-label="Mass ${index + 1} in kilograms" inputmode="decimal">
       <span class="kg">kg</span>
       <button type="button" class="add-charge" data-add-charge="${index}" aria-label="Add formula">+</button>
-      ${charges.length > 1 ? `<button type="button" class="remove" data-remove-charge="${index}">Remove</button>` : ""}
+      <button type="button" class="remove" data-remove-charge="${index}">Remove</button>
     </div>`).join("");
     chargesBox.dataset.structural = structural;
     return;
@@ -552,71 +407,27 @@ function notesBlock(notes) {
   return `<div class="group"><h3>Behaviour</h3><ul class="notes">${notes.map((note) => `<li>${esc(note)}</li>`).join("")}</ul></div>`;
 }
 
-function finePrint() {
-  return `<p class="fine">Schema 1.2. Separation is not on this slip: possessing a formula here is not a processing recipe. A stranger’s tank would not show a seed-local vector. K and bar are bench display units.</p>`;
-}
-
 palette.addEventListener("click", (event) => {
   const button = event.target.closest("[data-add]");
   if (!button) return;
-  addElement(button.dataset.add);
+  addCharge(`native:${button.dataset.add}`);
 });
 
-constituents.addEventListener("click", (event) => {
-  const button = event.target.closest("button");
+moleculeList.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-choose]");
   if (!button) return;
-  const index = Number(button.closest("[data-index]").dataset.index);
-  const row = rows[index];
-  if (!row) return;
-  if (button.dataset.op === "inc" && row.count < MAX_COUNT) row.count += 1;
-  if (button.dataset.op === "dec" && row.count > 1) row.count -= 1;
-  if (button.dataset.op === "remove") rows.splice(index, 1);
-  renderAssembly();
-  renderReadout();
+  addCharge(button.dataset.choose);
 });
 
-constituents.addEventListener("change", (event) => {
-  const select = event.target.closest("select[data-op='isotope']");
-  if (!select) return;
-  const index = Number(select.closest("[data-index]").dataset.index);
-  rows[index].isotope = select.value === "rare" ? "rare" : "common";
-  mergeRows();
-  renderAssembly();
-  renderReadout();
-});
-
-clearButton.addEventListener("click", () => {
-  rows = [];
-  nameInput.dataset.mode = "";
-  nameInput.value = "";
-  renderAssembly();
-  renderReadout();
-});
-
-sharedLoad.addEventListener("change", () => {
-  if (!sharedLoad.value) {
-    renderAssembly();
-    renderReadout();
-    return;
-  }
-  charges[0].choice = sharedLoad.value;
-  loadChoice(sharedLoad.value);
+moleculeSearch.addEventListener("input", () => {
+  renderCatalog();
 });
 
 chargesBox.addEventListener("change", (event) => {
   const select = event.target.closest("select[data-charge]");
   if (!select) return;
-  const index = Number(select.dataset.charge);
-  charges[index].choice = select.value;
-  if (index === 0) {
-    if (select.value) loadChoice(select.value);
-    else {
-      renderAssembly();
-      renderReadout();
-    }
-    return;
-  }
-  paintCharges();
+  charges[Number(select.dataset.charge)].choice = select.value;
+  paintSelection();
   renderReadout();
 });
 
@@ -630,21 +441,38 @@ chargesBox.addEventListener("input", (event) => {
 chargesBox.addEventListener("click", (event) => {
   const add = event.target.closest("[data-add-charge]");
   const remove = event.target.closest("[data-remove-charge]");
-  if (add) {
-    charges.push({ choice: "", mass: "1" });
-    paintCharges();
-    renderReadout();
-  }
+  if (add) addCharge("native:el_ferron");
   if (remove) {
     charges.splice(Number(remove.dataset.removeCharge), 1);
-    if (charges.length === 0) charges.push({ choice: "", mass: "1" });
     paintCharges();
+    paintSelection();
     renderReadout();
   }
 });
 
-nameInput.addEventListener("input", () => {
-  renderReadout();
+saveForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const name = saveName.value.trim();
+  if (!name || !assayed || assayed.rows.length === 0) {
+    saveStatus.textContent = "Select a molecule and give it a name.";
+    return;
+  }
+  const counts = {};
+  for (const row of assayed.rows) counts[row.elementId] = (counts[row.elementId] || 0) + row.count;
+  const formula = formulaOfCounts(counts);
+  const shared = SHARED_MOLECULES.find((molecule) => formulaOfCounts(molecule.counts) === formula);
+  const choice = shared ? shared.id : `mix:${Object.keys(counts).sort().map((id) => `${id}.${counts[id]}`).join("+")}`;
+  const list = loadPrivate().filter((item) => item.choice !== choice || item.name !== name);
+  list.unshift({
+    name,
+    description: saveNote.value.trim(),
+    formula,
+    choice,
+  });
+  storePrivate(list);
+  saveStatus.textContent = `Saved ${name}.`;
+  renderCatalog();
+  paintCharges();
 });
 
 function bindLinear(range, number, scale) {
@@ -709,6 +537,6 @@ bindLinear(mass, massNum, {
 });
 
 buildPalette();
-buildSharedOptions();
-renderAssembly();
+renderCatalog();
+paintCharges();
 renderReadout();

@@ -257,7 +257,7 @@ function normalizeRows(composition, rejected) {
     if (count <= 0) continue;
     rows.push({
       elementId: element.id,
-      count: clamp(count, 1, 8),
+      count: clamp(count, 1, 12),
       isotope: raw.isotope === "rare" ? "rare" : "common",
     });
   }
