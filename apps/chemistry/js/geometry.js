@@ -104,6 +104,20 @@ function emptyModel() {
   };
 }
 
+export function cohesion(rows, electromagnetic) {
+  const em = Number.isFinite(Number(electromagnetic)) ? Number(electromagnetic) : 1;
+  const geometry = buildGeometry(rows, em);
+  let energy = 0;
+  for (const bond of geometry.bonds) {
+    const weight = bond.kind === "ionic" ? 3.1 : bond.kind === "metallic" ? 1.35 : bond.order;
+    energy += weight;
+  }
+  const count = Math.max(1, geometry.atoms.length);
+  const perBond = geometry.bonds.length ? energy / geometry.bonds.length : 0;
+  const limit = geometry.bonds.length === 0 ? 4000 : 350 + perBond * 900 + (energy / count) * 500;
+  return { energy, limit, impossible: geometry.impossible };
+}
+
 export function buildGeometry(rows, electromagnetic) {
   const em = Number.isFinite(Number(electromagnetic)) ? Number(electromagnetic) : 1;
   const atoms = [];
@@ -135,6 +149,7 @@ export function buildGeometry(rows, electromagnetic) {
     }
   }
   if (atoms.length === 0) return emptyModel();
+  atoms.sort((a, b) => a.elementId.localeCompare(b.elementId) || a.isotope.localeCompare(b.isotope) || a.name.localeCompare(b.name));
 
   const nobles = atoms.filter((atom) => atom.kind === "noble");
   if (nobles.length > 0 && (nobles.length !== atoms.length || atoms.length > 1)) {

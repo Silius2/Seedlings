@@ -31,7 +31,6 @@ const previewRoot = document.querySelector("#preview");
 const previewShape = document.querySelector("#preview-shape");
 const previewLength = document.querySelector("#preview-length");
 const previewCanvas = document.querySelector("#preview-canvas");
-const plateMemory = { signature: "", phase: "" };
 let assayKey = "";
 const previewView = mountPreview(previewCanvas, document.querySelector("#preview-tip"), (key) => {
   assayKey = key;
@@ -370,7 +369,7 @@ function tokenList(tokens, gloss) {
 
 function renderReadout() {
   const environment = readEnvironment();
-  const solution = balanceSolution(charges, rows, environment, plateMemory);
+  const solution = balanceSolution(charges, rows, environment);
   if (!solution.products.some((product) => product.key === assayKey)) assayKey = "";
   const subject = solution.products.find((product) => product.key === assayKey);
   const subjectRows = subject ? subject.rows : rows;

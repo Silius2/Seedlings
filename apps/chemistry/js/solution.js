@@ -14,6 +14,7 @@
 // Atomic masses are the real analogues, with Hydrol as 1.
 
 import { ELEMENTS_BY_ID, SHARED_BY_ID } from "./atlas.js";
+import { cohesion } from "./geometry.js";
 
 const ATOM = Object.freeze({
   el_hydrol: Object.freeze({ mass: 1, state: "dimer", split: 3200 }),
@@ -165,19 +166,11 @@ function holds(split, environment) {
 }
 
 // Dense plate and Quiet mass are the same atoms in two arrangements.
-// Forge heat is 700 K. High pressure is 50 bar.
-// Feedstock (Quiet mass + Ferron) becomes plate only when both are posted.
-// Plate breaks only when it is forged-hot and the pressure is low.
-// Below the forge heat the plate stays, including after the pressure comes down.
-// The bench keeps which arrangement this pot is in. There is no clock.
+// The posting alone decides. Forge heat is 700 K. High pressure is 50 bar.
+// Hot and pressed makes the plate. Hot and slack breaks it back apart.
+// In the cold, a charged plate stays a plate and charged feedstock stays feedstock.
 const FORGE_TEMPERATURE = 700;
 const FORGE_PRESSURE = 50;
-
-function chargeSignature(charges, assembledRows) {
-  return (charges || [])
-    .map((charge) => `${charge.choice || ""}:${charge.mass}:${compositionKey(compositionOf(charge.choice, assembledRows))}`)
-    .join("||");
-}
 
 function compositionCounts(composition) {
   const counts = {};
@@ -193,20 +186,41 @@ function isDensePlate(composition) {
     && Object.keys(counts).length === 3;
 }
 
-function plateTransition(phase, environment) {
+function elementFormula(composition) {
+  const counts = compositionCounts(composition);
+  return Object.entries(counts)
+    .sort((a, b) => ELEMENTS_BY_ID[a[0]].name.localeCompare(ELEMENTS_BY_ID[b[0]].name))
+    .map(([id, count]) => `${ELEMENTS_BY_ID[id].name}${count > 1 ? subscript(count) : ""}`)
+    .join(" · ");
+}
+
+function platePhase(charges, assembledRows, environment) {
   const temperature = Number(environment.temperature);
   const pressure = Number(environment.pressure);
   const hot = Number.isFinite(temperature) && temperature >= FORGE_TEMPERATURE;
   const pressed = Number.isFinite(pressure) && pressure >= FORGE_PRESSURE;
-  if (phase !== "plate" && hot && pressed) return "plate";
-  if (phase === "plate" && hot && !pressed) return "feedstock";
-  return phase === "plate" ? "plate" : "feedstock";
+  if (hot && pressed) return "plate";
+  if (hot && !pressed) return "feedstock";
+  const charged = (charges || []).some((charge) => isDensePlate(compositionOf(charge.choice, assembledRows)));
+  return charged ? "plate" : "feedstock";
 }
 
-export function balanceSolution(charges, assembledRows, environment, memory) {
+function reducedCounts(atomMoles) {
+  const entries = Object.entries(atomMoles).filter(([, amount]) => amount > 1e-6);
+  if (entries.length === 0) return null;
+  const least = Math.min(...entries.map(([, amount]) => amount));
+  const counts = {};
+  for (const [elementId, amount] of entries) {
+    counts[elementId] = Math.min(12, Math.max(1, Math.round(amount / least)));
+  }
+  return counts;
+}
+
+export function balanceSolution(charges, assembledRows, environment) {
   const posted = environment || {};
   const inputs = [];
   const moles = {};
+  const sources = [];
   for (const charge of charges || []) {
     const mass = Number(charge.mass);
     if (!(mass > 0)) continue;
@@ -214,35 +228,22 @@ export function balanceSolution(charges, assembledRows, environment, memory) {
     if (composition.length === 0) continue;
     const unitMass = molarMass(composition);
     const formulaMoles = (mass * 1000) / unitMass;
-    const name = formulaName(composition);
+    const name = elementFormula(composition);
     const existing = inputs.find((input) => input.name === name);
     if (existing) existing.mass += mass;
     else inputs.push({ name, mass });
+    const owned = {};
     for (const row of composition) {
-      moles[row.elementId] = (moles[row.elementId] || 0) + formulaMoles * row.count;
+      const atoms = formulaMoles * row.count;
+      moles[row.elementId] = (moles[row.elementId] || 0) + atoms;
+      owned[row.elementId] = (owned[row.elementId] || 0) + atoms;
     }
+    sources.push({ owned, composition });
   }
   if (inputs.length === 0) return { equations: [], products: [], plate: "" };
 
   const relevant = (moles.el_plumbite || 0) > 0 && (moles.el_umbral || 0) > 0;
-  const signature = chargeSignature(charges, assembledRows);
-  let phase = "";
-  if (relevant) {
-    const remembered = memory && memory.signature === signature && memory.phase;
-    phase = remembered
-      ? memory.phase
-      : (charges || []).some((charge) => isDensePlate(compositionOf(charge.choice, assembledRows)))
-        ? "plate"
-        : "feedstock";
-    phase = plateTransition(phase, posted);
-    if (memory) {
-      memory.signature = signature;
-      memory.phase = phase;
-    }
-  } else if (memory) {
-    memory.signature = signature;
-    memory.phase = "";
-  }
+  const phase = relevant ? platePhase(charges, assembledRows, posted) : "";
 
   const sequence = [];
   if (phase === "plate") {
@@ -269,7 +270,46 @@ export function balanceSolution(charges, assembledRows, environment, memory) {
     made.push({ name: item.name, counts: item.counts, moles: amount });
   }
 
-  for (const [elementId, amount] of Object.entries(moles)) {
+  const spare = { ...moles };
+  for (const source of sources) {
+    const kept = {};
+    for (const [elementId, owned] of Object.entries(source.owned)) {
+      const take = Math.min(owned, spare[elementId] || 0);
+      if (take > 1e-8) {
+        kept[elementId] = take;
+        spare[elementId] -= take;
+        if (spare[elementId] < 1e-8) spare[elementId] = 0;
+      }
+    }
+    const kinds = Object.keys(kept);
+    if (kinds.length === 0) continue;
+    if (kinds.length === 1) {
+      spare[kinds[0]] = (spare[kinds[0]] || 0) + kept[kinds[0]];
+      continue;
+    }
+    const counts = reducedCounts(kept);
+    const rows = rowsOf(counts);
+    const matched = COMPOUNDS.find((item) => sameCounts(item.counts, counts));
+    const postedTemperature = Number(posted.temperature);
+    const broken = matched
+      ? !holds(matched.split, posted)
+      : Number.isFinite(postedTemperature) && postedTemperature > cohesion(rows, posted.electromagnetic).limit;
+    if (broken || cohesion(rows, posted.electromagnetic).impossible) {
+      for (const [elementId, amount] of Object.entries(kept)) {
+        spare[elementId] = (spare[elementId] || 0) + amount;
+      }
+      continue;
+    }
+    const mass = Object.entries(kept).reduce((sum, [elementId, amount]) => sum + (amount * (ATOM[elementId]?.mass || 1)) / 1000, 0);
+    made.push({
+      name: matched ? matched.name : elementFormula(rows),
+      counts,
+      moles: (mass * 1000) / molarMass(rows),
+      mass,
+    });
+  }
+
+  for (const [elementId, amount] of Object.entries(spare)) {
     if (!(amount > 1e-8)) continue;
     const atom = ATOM[elementId];
     if (!atom) continue;
@@ -285,7 +325,7 @@ export function balanceSolution(charges, assembledRows, environment, memory) {
 
   const products = made.map((item) => {
     const rows = rowsOf(item.counts);
-    const mass = (item.moles * molarMass(rows)) / 1000;
+    const mass = item.mass != null ? item.mass : (item.moles * molarMass(rows)) / 1000;
     return {
       key: compositionKey(rows),
       rows,
