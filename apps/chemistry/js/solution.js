@@ -1,16 +1,23 @@
-// One pot. Every charged formula is turned into moles of elements, then the
-// pot settles the way a simplified real mixture would.
+// One pot. Charged masses become moles, then the pot settles in three layers.
 //
-// Oxides and halide salts form before carbides. Hullbond is the iron carbide
-// (Ferron₂Carbex), so Ferron and Carbex at a working temperature come back
-// mostly as Hullbond. Elemental Hydrol, Fulmin, Pyron, and Halex take their
-// diatomic standard states: Hydrol alone is Hydrol₂.
+// 1. Standard state. A lone element is the material you get for nothing:
+//    Hydrol, Fulmin, Pyron, and Halex pair up while they are cool enough.
+//    Metals, nobles, and network solids stay elemental.
+// 2. Basic fabrication. Listed basics (salts, water, oxides, Hullbond, and
+//    the other ordinary solids) form from whatever atoms are present, in
+//    affinity order, while the posting is below their split. The formula is
+//    the compound's small counts. Leftover atoms stay in their standard state.
+//    Spare metals, with no listed compound of their own, make one equimolar
+//    alloy — Auric with Galvan is Auric·Galvan, and the extra Galvan stays
+//    Galvan. A kilogram ratio is never written as a subscript.
+// 3. Advanced processes. These molecules form only inside a process window
+//    and come apart outside it. Dense plate needs at least 700 K and 50 bar.
+//    Aether wire exists only at or below 78 K; warmer, the metals are the
+//    ordinary alloy. A formula you charged yourself is kept while it holds
+//    and is returned to the basic pieces when it does not.
 //
-// Past a bond limit the compound is not made. The same atoms leave as the
-// pieces: metal, network solid, or the diatomic gas. Nothing is flagged
-// unstable or impossible. Stronger electromagnetic interaction and higher
-// pressure hold a bond a little further.
-//
+// Nothing is flagged unstable or impossible. Stronger electromagnetic
+// interaction and higher pressure hold a listed bond a little further.
 // Atomic masses are the real analogues, with Hydrol as 1.
 
 import { ELEMENTS_BY_ID, SHARED_BY_ID } from "./atlas.js";
@@ -61,7 +68,7 @@ const COMPOUNDS = Object.freeze([
   compound("Heattile", { el_vitrin: 2, el_siltex: 1 }, 56, 2200),
   compound("Dielectric", { el_galvan: 1, el_vitrin: 2 }, 40, 1200),
   compound("Crack dust", { el_fulmin: 1, el_siltex: 4 }, 38, 450),
-  compound("Aether wire", { el_aetherine: 1, el_cuprel: 2 }, 36, 900),
+  compound("Aether wire", { el_aetherine: 1, el_cuprel: 2 }, 36, 900, { advanced: "cold", ceiling: 78 }),
   compound("Quiet mass", { el_plumbite: 2, el_umbral: 1 }, 34, 2400),
   compound("Dense plate", { el_ferron: 2, el_plumbite: 2, el_umbral: 1 }, 32, 2400),
   compound("Tracebind", { el_bindor: 1, el_auric: 1 }, 30, 1100),
@@ -69,8 +76,15 @@ const COMPOUNDS = Object.freeze([
 
 const SUBSCRIPT = ["₀", "₁", "₂", "₃", "₄", "₅", "₆", "₇", "₈", "₉"];
 
-function compound(name, counts, affinity, split) {
-  return Object.freeze({ name, counts: Object.freeze({ ...counts }), affinity, split });
+function compound(name, counts, affinity, split, process) {
+  return Object.freeze({
+    name,
+    counts: Object.freeze({ ...counts }),
+    affinity,
+    split,
+    advanced: process?.advanced || "",
+    ceiling: process?.ceiling ?? null,
+  });
 }
 
 function subscript(value) {
@@ -173,6 +187,15 @@ function holds(split, environment) {
   return temperature <= bondLimit(split, environment);
 }
 
+function forms(item, environment) {
+  if (!holds(item.split, environment)) return false;
+  if (item.advanced === "cold") {
+    const temperature = Number(environment.temperature);
+    return Number.isFinite(temperature) && temperature <= item.ceiling;
+  }
+  return true;
+}
+
 // Dense plate and Quiet mass are the same atoms in two arrangements.
 // The posting alone decides. Forge heat is 700 K. High pressure is 50 bar.
 // Hot and pressed makes the plate. Hot and slack breaks it back apart.
@@ -211,17 +234,6 @@ function platePhase(charges, assembledRows, environment) {
   if (hot && !pressed) return "feedstock";
   const charged = (charges || []).some((charge) => isDensePlate(compositionOf(charge.choice, assembledRows)));
   return charged ? "plate" : "feedstock";
-}
-
-function reducedCounts(atomMoles) {
-  const entries = Object.entries(atomMoles).filter(([, amount]) => amount > 1e-6);
-  if (entries.length === 0) return null;
-  const least = Math.min(...entries.map(([, amount]) => amount));
-  const counts = {};
-  for (const [elementId, amount] of entries) {
-    counts[elementId] = Math.min(12, Math.max(1, Math.round(amount / least)));
-  }
-  return counts;
 }
 
 export function balanceSolution(charges, assembledRows, environment) {
@@ -265,7 +277,7 @@ export function balanceSolution(charges, assembledRows, environment) {
 
   const made = [];
   for (const item of sequence) {
-    if (!holds(item.split, posted)) continue;
+    if (!forms(item, posted)) continue;
     let amount = Infinity;
     for (const [elementId, coeff] of Object.entries(item.counts)) {
       amount = Math.min(amount, (moles[elementId] || 0) / coeff);
@@ -295,12 +307,20 @@ export function balanceSolution(charges, assembledRows, environment) {
       spare[kinds[0]] = (spare[kinds[0]] || 0) + kept[kinds[0]];
       continue;
     }
-    const counts = reducedCounts(kept);
+    const missing = source.composition.some((row) => !((kept[row.elementId] || 0) > 1e-8));
+    if (missing) {
+      for (const [elementId, amount] of Object.entries(kept)) {
+        spare[elementId] = (spare[elementId] || 0) + amount;
+      }
+      continue;
+    }
+    const counts = {};
+    for (const row of source.composition) counts[row.elementId] = (counts[row.elementId] || 0) + row.count;
     const rows = rowsOf(counts);
     const matched = COMPOUNDS.find((item) => sameCounts(item.counts, counts));
     const postedTemperature = Number(posted.temperature);
     const broken = matched
-      ? !holds(matched.split, posted)
+      ? !forms(matched, posted)
       : Number.isFinite(postedTemperature) && postedTemperature > cohesion(rows, posted.electromagnetic).limit;
     if (broken || cohesion(rows, posted.electromagnetic).impossible) {
       for (const [elementId, amount] of Object.entries(kept)) {
@@ -317,24 +337,26 @@ export function balanceSolution(charges, assembledRows, environment) {
     });
   }
 
-  // Separate metal charges never meet a listed compound, but two metals still
-  // form one metallic alloy. Aetherine and Lattis do this.
+  // Basic alloy: one formula unit of each spare metal, limited by the
+  // scarcest. The rest of each metal stays that metal. Subscripts are 1.
   const metals = Object.entries(spare).filter(([elementId, amount]) => amount > 1e-8 && ATOM[elementId]?.state === "metal");
   if (metals.length > 1) {
-    const kept = Object.fromEntries(metals);
-    const counts = reducedCounts(kept);
+    const least = Math.min(...metals.map(([, amount]) => amount));
+    const counts = Object.fromEntries(metals.map(([elementId]) => [elementId, 1]));
     const rows = rowsOf(counts);
     const facts = cohesion(rows, posted.electromagnetic);
     const postedTemperature = Number(posted.temperature);
     const broken = facts.impossible || (Number.isFinite(postedTemperature) && postedTemperature > facts.limit);
-    if (!broken) {
-      for (const [elementId] of metals) spare[elementId] = 0;
-      const mass = metals.reduce((sum, [elementId, amount]) => sum + (amount * (ATOM[elementId]?.mass || 1)) / 1000, 0);
+    if (!broken && least > 1e-8) {
+      for (const [elementId, amount] of metals) {
+        spare[elementId] = amount - least;
+        if (spare[elementId] < 1e-8) spare[elementId] = 0;
+      }
       made.push({
         name: elementFormula(rows),
         counts,
-        moles: (mass * 1000) / molarMass(rows),
-        mass,
+        moles: least,
+        mass: (least * molarMass(rows)) / 1000,
       });
     }
   }
