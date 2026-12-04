@@ -1,4 +1,7 @@
-// Design-atlas stand-in for the locked twenty-element table (chemistry.md §2).
+// Design-atlas stand-in for the element table (chemistry.md §2), laid out as a
+// periodic table. The second shell holds six electrons: two at the ends of the
+// first row, two rows of six, and a last row that splits those six into two
+// and four around four transition metals. Twenty-four elements in all.
 // Numbers are bench indices. The staffed spec names character, not magnitudes.
 
 export const SCHEMA_VERSION = "1.2";
@@ -544,11 +547,135 @@ export const ELEMENTS = Object.freeze([
     containment: [],
     hazards: [],
   }),
+  element({
+    id: "el_velin",
+    name: "Velin",
+    epithet: "the pale",
+    family: "structural",
+    memorable: "Light transition metal. Keeps its strength when hot. Caustis slides off.",
+    job: "Skins, valves, saltwater frames.",
+    nativeId: "mol_velin_native",
+    phase: "solid",
+    envelope: { tMin: 40, tMax: 1700, pMin: 0.02, pMax: 180 },
+    density: 48,
+    structural_strength: 80,
+    heat_resistance: 76,
+    thermal_conductivity: 18,
+    electrical_conductivity: 8,
+    electrical_storage: 6,
+    chemical_reactivity: 14,
+    explosive_behaviour: 2,
+    toxicity: 6,
+    containment: [],
+    hazards: [],
+  }),
+  element({
+    id: "el_cromis",
+    name: "Cromis",
+    epithet: "the plate",
+    family: "structural",
+    memorable: "Hard, bright facing. Takes an edge. Does not like a sharp shock.",
+    job: "Wear faces, cutting edges, bright plate.",
+    nativeId: "mol_cromis_native",
+    phase: "solid",
+    envelope: { tMin: 40, tMax: 1600, pMin: 0.02, pMax: 220 },
+    density: 71,
+    structural_strength: 90,
+    heat_resistance: 74,
+    thermal_conductivity: 30,
+    electrical_conductivity: 22,
+    electrical_storage: 4,
+    chemical_reactivity: 8,
+    explosive_behaviour: 2,
+    toxicity: 12,
+    containment: [],
+    hazards: [],
+  }),
+  element({
+    id: "el_argel",
+    name: "Argel",
+    epithet: "the bright",
+    family: "conductive",
+    memorable: "Transition cousin of Cuprel. Heat and charge both run. Halex tarnishes it.",
+    job: "Fine contacts, mirrors, instrument wire.",
+    nativeId: "mol_argel_native",
+    phase: "solid",
+    envelope: { tMin: 30, tMax: 1200, pMin: 0.02, pMax: 140 },
+    density: 82,
+    structural_strength: 36,
+    heat_resistance: 48,
+    thermal_conductivity: 96,
+    electrical_conductivity: 96,
+    electrical_storage: 6,
+    chemical_reactivity: 16,
+    explosive_behaviour: 2,
+    toxicity: 8,
+    containment: [],
+    hazards: [],
+  }),
+  element({
+    id: "el_refrax",
+    name: "Refrax",
+    epithet: "the white heat",
+    family: "structural",
+    memorable: "The refractory. The hot end of the bench is a working day.",
+    job: "Filaments, forge tooling, throat liners.",
+    nativeId: "mol_refrax_native",
+    phase: "solid",
+    envelope: { tMin: 40, tMax: 2400, pMin: 0.02, pMax: 300 },
+    density: 97,
+    structural_strength: 86,
+    heat_resistance: 98,
+    thermal_conductivity: 34,
+    electrical_conductivity: 18,
+    electrical_storage: 4,
+    chemical_reactivity: 6,
+    explosive_behaviour: 2,
+    toxicity: 8,
+    containment: ["thermal_rated"],
+    hazards: [],
+  }),
 ]);
 
 export const ELEMENTS_BY_ID = Object.freeze(
   Object.fromEntries(ELEMENTS.map((item) => [item.id, item])),
 );
+
+// Reading order is the spot number. Columns are the long-form table:
+// 1–2 the left pair, 3–6 the transition pocket, 7–10 the right four.
+// Rows 1–3 leave the pocket empty. Carbex is spot 5, carbon's seat.
+export const TABLE_COLUMNS = 10;
+
+export const TABLE_SEATS = Object.freeze([
+  seat("el_hydrol", 1, 1, 1, "Hydrogen's seat. Lightest, on the left, the working fluid."),
+  seat("el_nullon", 2, 1, 10, "Helium's seat. Far right, the closed shell, does nothing."),
+  seat("el_voltis", 3, 2, 1, "Lithium's seat. The light metal that stores charge."),
+  seat("el_lattis", 4, 2, 2, "Beryllium's seat. Light metal, strong in tension."),
+  seat("el_carbex", 5, 2, 7, "Carbon's seat. Spot five: fibres, seals, the long molecules."),
+  seat("el_fulmin", 6, 2, 8, "Nitrogen's seat. Explosives, just after carbon."),
+  seat("el_pyron", 7, 2, 9, "Oxygen's seat. The burn."),
+  seat("el_halex", 8, 2, 10, "Fluorine's seat. The salt at the edge of the shell."),
+  seat("el_galvan", 9, 3, 1, "Sodium's seat. The metal is poor; its compounds hold charge."),
+  seat("el_thermis", 10, 3, 2, "Under the light spar. Heat runs, on the way to hull metal."),
+  seat("el_siltex", 11, 3, 7, "Silicon's seat, under carbon. Dirt, glass, gangue."),
+  seat("el_vitrin", 12, 3, 8, "Beside silicon. Ceramic, window, and the other half of glass."),
+  seat("el_bindor", 13, 3, 9, "Under the burn. A pinch rewrites the yield."),
+  seat("el_caustis", 14, 3, 10, "Under the halogen. The acid at the edge."),
+  seat("el_cuprel", 15, 4, 1, "Bottom of the charge column. The wire."),
+  seat("el_ferron", 16, 4, 2, "Bottom of the frame column. The bolt, the hull."),
+  seat("el_velin", 17, 4, 3, "First transition metal. Pale, light, acid slides off."),
+  seat("el_cromis", 18, 4, 4, "Transition plate. Hard, bright, takes an edge."),
+  seat("el_argel", 19, 4, 5, "Silver's seat among the transitions. Heat and charge both run."),
+  seat("el_refrax", 20, 4, 6, "Last transition. Refractory. White heat is a working day."),
+  seat("el_plumbite", 21, 4, 7, "Lead's seat, under silicon and carbon. Heavy ballast."),
+  seat("el_aetherine", 22, 4, 8, "Post-transition oddity. Superconducts only while it stays cold."),
+  seat("el_auric", 23, 4, 9, "Under the matchmaker. Trace precious catalyst."),
+  seat("el_umbral", 24, 4, 10, "The corner. Field-quiet liner under the acid column."),
+]);
+
+function seat(id, spot, period, column, gloss) {
+  return Object.freeze({ id, spot, period, column, gloss, transition: column >= 3 && column <= 6 });
+}
 
 function molecule(spec) {
   return Object.freeze({
@@ -844,13 +971,35 @@ export function band(value) {
   return "extreme";
 }
 
-if (ELEMENTS.length !== 20) {
-  throw new Error(`The locked table is twenty elements, found ${ELEMENTS.length}.`);
+if (ELEMENTS.length !== 24 || TABLE_SEATS.length !== 24) {
+  throw new Error(`The table is twenty-four elements, found ${ELEMENTS.length} elements and ${TABLE_SEATS.length} seats.`);
 }
 
 const familyIds = new Set(FAMILY_ORDER);
+const seenSpots = new Set();
+const seenCells = new Set();
 for (const item of ELEMENTS) {
   if (!familyIds.has(item.family)) {
     throw new Error(`${item.id} has a family outside the six.`);
   }
+}
+for (const place of TABLE_SEATS) {
+  if (!ELEMENTS_BY_ID[place.id]) throw new Error(`Seat ${place.spot} names an unknown element ${place.id}.`);
+  if (seenSpots.has(place.spot) || place.spot < 1 || place.spot > 24) {
+    throw new Error(`Spot ${place.spot} is not a unique place from 1 to 24.`);
+  }
+  seenSpots.add(place.spot);
+  const cell = `${place.period}:${place.column}`;
+  if (place.period < 1 || place.period > 4 || place.column < 1 || place.column > TABLE_COLUMNS || seenCells.has(cell)) {
+    throw new Error(`${place.id} has a bad or duplicate cell ${cell}.`);
+  }
+  seenCells.add(cell);
+}
+const carbexSeat = TABLE_SEATS.find((place) => place.id === "el_carbex");
+if (!carbexSeat || carbexSeat.spot !== 5 || carbexSeat.period !== 2) {
+  throw new Error("Carbex must sit on spot five, the carbon seat of the second row.");
+}
+const transitions = TABLE_SEATS.filter((place) => place.transition);
+if (transitions.length !== 4 || transitions.some((place) => place.period !== 4)) {
+  throw new Error("Four transition metals fill the pocket, and only on the last row.");
 }

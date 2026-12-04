@@ -1,12 +1,11 @@
 import {
   CONTAINMENT_GLOSS,
-  ELEMENTS,
   ELEMENTS_BY_ID,
   FAMILIES,
-  FAMILY_ORDER,
   HAZARD_GLOSS,
   SHARED_BY_ID,
   SHARED_MOLECULES,
+  TABLE_SEATS,
   VECTOR_FIELDS,
   band,
 } from "./atlas.js";
@@ -90,24 +89,34 @@ function readEnvironment() {
 }
 
 function buildPalette() {
-  const groups = FAMILY_ORDER.map((familyId) => {
-    const family = FAMILIES[familyId];
-    const chips = ELEMENTS.filter((element) => element.family === familyId)
-      .map((element) => {
-        return `<button type="button" class="element" data-add="${element.id}" style="--swatch: var(--${familyId})" title="${esc(element.memorable)}">
-          <span class="el-name">${esc(element.name)}</span>
-          <span class="el-tag">${esc(element.id)} · ${esc(element.epithet)}</span>
-        </button>`;
-      })
-      .join("");
-    return `<div class="family">
-      <h3>${esc(family.name)} <span>${esc(family.promise)}</span></h3>
-      <div class="chips">${chips}</div>
-    </div>`;
+  const cells = TABLE_SEATS.map((place) => {
+    const element = ELEMENTS_BY_ID[place.id];
+    const transition = place.transition ? " transition" : "";
+    return `<button type="button" class="element${transition}" data-add="${element.id}" data-spot="${place.spot}" style="--swatch: var(--${element.family}); grid-column: ${place.column}; grid-row: ${place.period}" title="${esc(place.gloss)} ${esc(element.memorable)}">
+      <span class="spot">${place.spot}</span>
+      <span class="el-name">${esc(element.name)}</span>
+      <span class="el-tag">${esc(element.epithet)}</span>
+    </button>`;
   }).join("");
 
-  palette.innerHTML = `<h2 id="palette-title">Twenty elements</h2>${groups}
-    <p class="xt">Strange matter (<code>xt_strange</code>) is extra-table. It is not an element and cannot be added to a molecule. The only mixture is <code>mix_strange_pure</code>, and this bench does not mix it.</p>`;
+  palette.innerHTML = `<h2 id="palette-title">Periodic table</h2>
+    <p class="table-note">The second shell holds six electrons, so a full row is six wide: two on the left, four on the right. The first row keeps only the two ends. The last row fills the gap with four transition metals.</p>
+    <div class="ptable-scroll">
+      <div class="ptable" role="group" aria-label="Periodic table">
+        <div class="pocket" style="grid-column: 3 / 7; grid-row: 2 / 4" aria-hidden="true"><span>Transition pocket</span></div>
+        ${cells}
+      </div>
+    </div>
+    <p class="xt">Colour is the family, not the column. Strange matter (<code>xt_strange</code>) is extra-table. It is not an element and cannot be added to a molecule. The only mixture is <code>mix_strange_pure</code>, and this bench does not mix it.</p>`;
+}
+
+function paintSelection() {
+  const chosen = new Set(rows.map((row) => row.elementId));
+  for (const button of palette.querySelectorAll("[data-add]")) {
+    const on = chosen.has(button.dataset.add);
+    button.classList.toggle("in-formula", on);
+    button.setAttribute("aria-pressed", on ? "true" : "false");
+  }
 }
 
 function buildSharedOptions() {
@@ -258,6 +267,7 @@ function renderRows() {
 function renderAssembly() {
   renderFormula();
   renderRows();
+  paintSelection();
   const choice = matchingChoice();
   if (sharedLoad.value !== choice) sharedLoad.value = choice;
 }

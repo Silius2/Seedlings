@@ -56,7 +56,7 @@ code {
 }
 
 .shell {
-  max-width: 1180px;
+  max-width: 1280px;
   margin: 0 auto;
   padding: 12px 20px 20px;
 }
@@ -100,10 +100,10 @@ h1 {
 
 .bench {
   display: grid;
-  grid-template-columns: 270px minmax(0, 1fr) minmax(300px, 390px);
+  grid-template-columns: minmax(0, 1.15fr) minmax(260px, 0.9fr) minmax(280px, 1fr);
   grid-template-areas:
-    "palette assembly assay"
-    "palette environment assay";
+    "palette palette palette"
+    "assembly environment assay";
   gap: 14px;
   align-items: start;
 }
@@ -119,11 +119,10 @@ h1 {
   padding: 10px 12px;
 }
 
-#palette,
 #readout {
   position: sticky;
   top: 8px;
-  max-height: calc(100vh - 168px);
+  max-height: calc(100vh - 16px);
   overflow: auto;
 }
 
@@ -131,38 +130,47 @@ h2 {
   color: #e4c39a;
 }
 
-.family + .family {
-  margin-top: 12px;
-}
-
-.family h3 {
-  margin: 0 0 6px;
-  font-size: 0.95rem;
-  font-weight: 600;
-}
-
-.family h3 span,
 .hint,
 .unused,
 .el-tag,
 .row-meta,
 .fine,
-.gloss {
+.gloss,
+.table-note,
+.spot {
   color: var(--hint);
   font-size: 0.78rem;
   line-height: 1.35;
 }
 
-.family h3 span {
-  display: block;
-  font-weight: 400;
-  letter-spacing: 0;
-  text-transform: none;
+.table-note {
+  margin: 6px 0 10px;
+  max-width: 78ch;
 }
 
-.chips {
+.ptable-scroll {
+  overflow-x: auto;
+}
+
+.ptable {
   display: grid;
+  grid-template-columns: repeat(10, minmax(5.4rem, 1fr));
+  grid-template-rows: repeat(4, auto);
   gap: 6px;
+  min-width: 56rem;
+}
+
+.pocket {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed #4a3e34;
+  color: var(--hint);
+  font-size: 0.68rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  text-align: center;
+  padding: 6px;
 }
 
 .element {
@@ -171,16 +179,33 @@ h2 {
   align-items: flex-start;
   gap: 1px;
   width: 100%;
-  padding: 7px 8px 7px 10px;
+  min-height: 4.4rem;
+  padding: 5px 7px 7px;
   text-align: left;
   background: #1a1511;
   border: 1px solid #3a3128;
-  border-left: 3px solid var(--swatch, var(--copper));
+  border-top: 3px solid var(--swatch, var(--copper));
   border-radius: 2px;
   cursor: pointer;
 }
 
+.element.transition {
+  background: #241c16;
+}
+
+.element.in-formula {
+  background: #3a2a20;
+  box-shadow: inset 0 0 0 1px var(--swatch, var(--copper));
+}
+
 .element:hover { background: #2a221b; }
+.element.in-formula:hover { background: #4a3428; }
+
+.spot {
+  font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+  font-size: 0.65rem;
+  font-variant-numeric: tabular-nums;
+}
 .element:focus-visible,
 button:focus-visible,
 input:focus-visible,
@@ -478,12 +503,11 @@ input[type="range"] {
   .bench {
     grid-template-columns: 1fr;
     grid-template-areas:
+      "palette"
       "assembly"
       "environment"
-      "assay"
-      "palette";
+      "assay";
   }
-  #palette,
   #readout {
     position: static;
     max-height: none;
@@ -497,5 +521,5 @@ input[type="range"] {
 @media (max-width: 640px) {
   h1 { font-size: 2rem; }
   .posted b { font-size: 1.5rem; }
-  .chips { grid-template-columns: 1fr 1fr; }
+  .shell { padding: 12px 12px 20px; }
 }

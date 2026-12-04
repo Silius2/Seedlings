@@ -197,7 +197,7 @@ function combine(counts) {
     (a, b) => b[1] - a[1] || a[0].localeCompare(b[0]),
   )[0][0];
   const profile = profileFromSource(ELEMENTS_BY_ID[dominantId], [
-    "Seed-local molecule on the twenty-element table. It is not in the shared atlas. This bench cannot diffuse it.",
+    "Seed-local molecule on the twenty-four-element table. It is not in the shared atlas. This bench cannot diffuse it.",
   ]);
 
   for (const [id, count] of Object.entries(counts)) {
@@ -490,7 +490,7 @@ function finishProfile(profile) {
 }
 
 function emptyResult(environment, rejected) {
-  const notes = ["Add elements from the table. A molecule is a formula on those twenty, not a new element."];
+  const notes = ["Add elements from the table. A molecule is a formula on those twenty-four, not a new element."];
   if (rejected.length > 0) {
     notes.unshift(refusalNote(rejected));
   }
