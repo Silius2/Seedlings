@@ -503,7 +503,7 @@ input[type="range"] {
 
 .stage {
   position: relative;
-  height: 320px;
+  height: 340px;
   margin-top: 8px;
   border: 1px solid #3a3128;
   background: #120e0b;
@@ -591,6 +591,63 @@ input[type="range"] {
 .swatch.metallic { border-top-color: #e3a04a; border-top-width: 4px; }
 
 #preview .hint { margin: 6px 0 0; }
+
+.charges {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.charge {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.charge select { flex: 1; min-width: 0; }
+
+.charge input[type="number"] {
+  width: 5.5rem;
+  background: #1a1612;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  padding: 6px 8px;
+  font: inherit;
+}
+
+.charge .kg {
+  color: var(--hint);
+  font-size: 0.85rem;
+}
+
+.add-charge {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  background: #3dbe7a;
+  color: #102216;
+  font-size: 1.4rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.add-charge:hover { background: #57d492; }
+
+.charge .remove { flex: 0 0 auto; }
+
+.solution { margin-top: 8px; }
+
+.solution-formula {
+  margin: 0;
+  color: var(--ink);
+  font-size: 1.05rem;
+  line-height: 1.45;
+  white-space: pre-line;
+}
 
 @media (max-width: 960px) {
   .bench {

@@ -12,6 +12,7 @@ import {
 import { buildGeometry } from "./geometry.js";
 import { mountPreview } from "./preview.js";
 import { simulate } from "./simulate.js";
+import { balanceSolution } from "./solution.js";
 
 const MAX_COUNT = 8;
 const P_MIN = 0.01;
@@ -32,7 +33,10 @@ const previewShape = document.querySelector("#preview-shape");
 const previewLength = document.querySelector("#preview-length");
 const previewCanvas = document.querySelector("#preview-canvas");
 const previewView = mountPreview(previewCanvas, document.querySelector("#preview-tip"));
+const chargesBox = document.querySelector("#charges");
+const solutionFormula = document.querySelector("#solution-formula");
 let previewKey = "";
+let charges = [{ choice: "", mass: "1" }];
 
 const temperature = document.querySelector("#temperature");
 const temperatureNum = document.querySelector("#temperature-num");
@@ -128,11 +132,12 @@ function paintSelection() {
   }
 }
 
-function buildSharedOptions() {
+function sharedOptionsMarkup(selected) {
   const natives = ["el_ferron", "el_hydrol", "el_fulmin", "el_aetherine", "el_cuprel", "el_nullon"]
     .map((id) => {
       const element = ELEMENTS_BY_ID[id];
-      return `<option value="native:${id}">${esc(element.name)} native</option>`;
+      const value = `native:${id}`;
+      return `<option value="${value}" ${selected === value ? "selected" : ""}>${esc(element.name)} native</option>`;
     })
     .join("");
   const shared = SHARED_MOLECULES.map((molecule) => {
@@ -140,12 +145,13 @@ function buildSharedOptions() {
       .sort()
       .map((id) => `${ELEMENTS_BY_ID[id].name}${subscript(molecule.counts[id])}`)
       .join(" ");
-    return `<option value="${molecule.id}">${esc(molecule.name)} · ${esc(formulaText)}</option>`;
+    return `<option value="${molecule.id}" ${selected === molecule.id ? "selected" : ""}>${esc(molecule.name)} · ${esc(formulaText)}</option>`;
   }).join("");
-  sharedLoad.insertAdjacentHTML(
-    "beforeend",
-    `<optgroup label="Natives">${natives}</optgroup><optgroup label="Illustrative compounds">${shared}</optgroup>`,
-  );
+  return `<option value="" ${selected ? "" : "selected"}>Assembled formula</option><optgroup label="Natives">${natives}</optgroup><optgroup label="Illustrative compounds">${shared}</optgroup>`;
+}
+
+function buildSharedOptions() {
+  sharedLoad.innerHTML = sharedOptionsMarkup("");
 }
 
 function countsOf(source) {
@@ -279,6 +285,8 @@ function renderAssembly() {
   paintSelection();
   const choice = matchingChoice();
   if (sharedLoad.value !== choice) sharedLoad.value = choice;
+  if (charges[0].choice !== choice) charges[0].choice = choice;
+  paintCharges();
 }
 
 function mergeRows() {
@@ -453,42 +461,84 @@ function renderReadout() {
 
 function syncPreview(result) {
   if (!result) {
-    previewView.show({ atoms: [], bonds: [] }, { refit: true });
+    previewView.show([], { refit: true });
     previewKey = "";
     setPreviewWarn("");
-    previewShape.textContent = "Assemble a molecule to see it.";
+    previewShape.textContent = "Assemble a formula and a mass.";
+    solutionFormula.textContent = "Enter a formula and a mass.";
     previewLength.hidden = true;
     previewRoot.dataset.warn = "";
     previewRoot.dataset.shape = "";
     previewRoot.dataset.meanLength = "";
     previewRoot.dataset.bonds = "";
-    previewCanvas.setAttribute("aria-label", "Three-dimensional molecule. Empty.");
+    previewRoot.dataset.solution = "";
+    previewRoot.dataset.molecules = "0";
+    previewCanvas.setAttribute("aria-label", "Three-dimensional molecules. Empty.");
     return;
   }
-  const model = buildGeometry(rows, result.environment.electromagnetic);
-  const key = rows.map((row) => `${row.elementId}:${row.count}:${row.isotope}`).join("|");
-  previewView.show(model, { refit: key !== previewKey });
+
+  const solution = balanceSolution(charges, rows, result.environment);
+  const models = solution.products.map((product) => {
+    const geometry = buildGeometry(product.rows, result.environment.electromagnetic);
+    const posted = simulate(product.rows, result.environment);
+    const impossible = geometry.impossible || Boolean(posted.envelope && posted.envelope.empty);
+    const unstable = !impossible && !posted.inside;
+    return {
+      key: product.key,
+      atoms: geometry.atoms,
+      bonds: geometry.bonds,
+      label: product.name,
+      massText: product.massText,
+      warn: impossible ? "impossible" : unstable ? "unstable" : "",
+      shape: geometry.shape,
+      meanLength: geometry.meanLength,
+    };
+  });
+  const key = models.map((model) => model.key).join("||");
+  const cellWarn = models.length > 1;
+  previewView.show(models.map((model) => ({ ...model, warn: cellWarn ? model.warn : "" })), { refit: key !== previewKey });
   previewKey = key;
-  const impossible = !result.empty && (model.impossible || result.envelope?.empty);
-  const unstable = !result.empty && !impossible && !result.inside;
-  const warn = impossible ? "impossible" : unstable ? "unstable" : "";
-  setPreviewWarn(warn);
-  const caption = result.empty
-    ? "Assemble a molecule to see it."
-    : model.impossible
-      ? model.reason
-      : result.envelope?.empty
-        ? "No temperature and pressure can hold this."
-        : model.shape;
+
+  const banner = models.length === 1 ? (models[0].warn || "") : "";
+  setPreviewWarn(banner);
+  const caption = models.length
+    ? models.map((model) => model.label).join(" · ")
+    : rows.length
+      ? "Enter a mass."
+      : "Assemble a formula and a mass.";
   previewShape.textContent = caption;
-  previewLength.hidden = model.meanLength == null;
-  previewLength.textContent = model.meanLength == null ? "" : `Mean bond length ${model.meanLength.toFixed(2)}`;
-  previewRoot.dataset.warn = warn;
-  previewRoot.dataset.shape = model.shape;
-  previewRoot.dataset.meanLength = model.meanLength == null ? "" : model.meanLength.toFixed(3);
-  previewRoot.dataset.bonds = model.bonds.map((bond) => bond.label).join("|");
-  const warningText = warn === "impossible" ? " Molecule impossible." : warn === "unstable" ? " Molecule unstable." : "";
-  previewCanvas.setAttribute("aria-label", `Three-dimensional molecule. ${caption}.${warningText}`);
+  solutionFormula.textContent = solution.equations.length ? solution.equations.join("\n") : caption;
+  const lengths = models.map((model) => model.meanLength).filter((length) => length != null);
+  const mean = lengths.length ? lengths.reduce((sum, length) => sum + length, 0) / lengths.length : null;
+  previewLength.hidden = mean == null;
+  previewLength.textContent = mean == null ? "" : `Mean bond length ${mean.toFixed(2)}`;
+  previewRoot.dataset.warn = banner;
+  previewRoot.dataset.shape = models.map((model) => model.shape).join("|");
+  previewRoot.dataset.meanLength = mean == null ? "" : mean.toFixed(3);
+  previewRoot.dataset.bonds = models.map((model) => model.bonds.map((bond) => bond.label).join(",")).join(" || ");
+  previewRoot.dataset.solution = solution.equations.join(" / ");
+  previewRoot.dataset.molecules = String(models.length);
+  const warningText = banner === "impossible" ? " Molecule impossible." : banner === "unstable" ? " Molecule unstable." : "";
+  previewCanvas.setAttribute("aria-label", `Three-dimensional molecules. ${caption}.${warningText}`);
+}
+
+function paintCharges() {
+  const structural = charges.map((charge) => charge.choice).join("|");
+  if (chargesBox.dataset.structural !== structural) {
+    chargesBox.innerHTML = charges.map((charge, index) => `<div class="charge">
+      <select data-charge="${index}" aria-label="Formula ${index + 1}">${sharedOptionsMarkup(charge.choice)}</select>
+      <input data-mass="${index}" type="number" min="0" step="any" value="${esc(charge.mass)}" aria-label="Mass ${index + 1} in kilograms" inputmode="decimal">
+      <span class="kg">kg</span>
+      <button type="button" class="add-charge" data-add-charge="${index}" aria-label="Add formula">+</button>
+      ${charges.length > 1 ? `<button type="button" class="remove" data-remove-charge="${index}">Remove</button>` : ""}
+    </div>`).join("");
+    chargesBox.dataset.structural = structural;
+    return;
+  }
+  for (const select of chargesBox.querySelectorAll("select[data-charge]")) {
+    const index = Number(select.dataset.charge);
+    if (document.activeElement !== select && select.value !== charges[index].choice) select.value = charges[index].choice;
+  }
 }
 
 function setPreviewWarn(kind) {
@@ -544,8 +594,53 @@ clearButton.addEventListener("click", () => {
 });
 
 sharedLoad.addEventListener("change", () => {
-  if (!sharedLoad.value) return;
+  if (!sharedLoad.value) {
+    renderAssembly();
+    renderReadout();
+    return;
+  }
+  charges[0].choice = sharedLoad.value;
   loadChoice(sharedLoad.value);
+});
+
+chargesBox.addEventListener("change", (event) => {
+  const select = event.target.closest("select[data-charge]");
+  if (!select) return;
+  const index = Number(select.dataset.charge);
+  charges[index].choice = select.value;
+  if (index === 0) {
+    if (select.value) loadChoice(select.value);
+    else {
+      renderAssembly();
+      renderReadout();
+    }
+    return;
+  }
+  paintCharges();
+  renderReadout();
+});
+
+chargesBox.addEventListener("input", (event) => {
+  const field = event.target.closest("input[data-mass]");
+  if (!field) return;
+  charges[Number(field.dataset.mass)].mass = field.value;
+  renderReadout();
+});
+
+chargesBox.addEventListener("click", (event) => {
+  const add = event.target.closest("[data-add-charge]");
+  const remove = event.target.closest("[data-remove-charge]");
+  if (add) {
+    charges.push({ choice: "", mass: "1" });
+    paintCharges();
+    renderReadout();
+  }
+  if (remove) {
+    charges.splice(Number(remove.dataset.removeCharge), 1);
+    if (charges.length === 0) charges.push({ choice: "", mass: "1" });
+    paintCharges();
+    renderReadout();
+  }
 });
 
 nameInput.addEventListener("input", () => {

@@ -20,11 +20,15 @@
 
         <section id="preview" class="panel" aria-labelledby="preview-title">
           <div class="panel-head">
-            <h2 id="preview-title">Molecule preview</h2>
-            <p id="preview-shape" class="hint">Assemble a molecule to see it.</p>
+            <h2 id="preview-title">Chemical preview</h2>
+            <p id="preview-shape" class="hint">Assemble a formula and a mass.</p>
+          </div>
+          <div id="charges" class="charges"></div>
+          <div id="solution" class="solution" aria-live="polite">
+            <p id="solution-formula" class="solution-formula">Enter a formula and a mass.</p>
           </div>
           <div class="stage">
-            <canvas id="preview-canvas" aria-label="Three-dimensional molecule"></canvas>
+            <canvas id="preview-canvas" aria-label="Three-dimensional molecules in the solution"></canvas>
             <p id="preview-warn" class="preview-warn" hidden></p>
             <p id="preview-tip" class="preview-tip" hidden></p>
           </div>
@@ -38,7 +42,7 @@
             </ul>
             <p id="preview-length" class="hint" hidden></p>
           </div>
-          <p class="hint">Drag to turn the molecule. Scroll to zoom. Hover a bond to read its type. Bond length follows the electromagnetic pin.</p>
+          <p class="hint">Drag a molecule to turn it. Each one spins on its own. Hover a bond to read its type. The view fits when a molecule is added or removed. Bond length follows the electromagnetic pin.</p>
         </section>
 
         <section id="assembly" class="panel" aria-labelledby="assembly-title">
