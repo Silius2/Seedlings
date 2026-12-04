@@ -7,14 +7,19 @@
 //    the other ordinary solids) form from whatever atoms are present, in
 //    affinity order, while the posting is below their split. The formula is
 //    the compound's small counts. Leftover atoms stay in their standard state.
-//    Spare metals, with no listed compound of their own, make one equimolar
-//    alloy — Auric with Galvan is Auric·Galvan, and the extra Galvan stays
-//    Galvan. A kilogram ratio is never written as a subscript.
+//    Water is one Hydrol and one Pyron. Salts, oxides, and Hullbond keep the
+//    counts the chemistry asks for: a 1:1 salt stays 1:1, and Ferron halide
+//    stays one Ferron to two Halex. Spare metals, with no listed compound of
+//    their own, make one equimolar alloy — Auric with Galvan is Auric·Galvan,
+//    and the extra Galvan stays Galvan. A kilogram ratio is never a subscript.
+//    Bindor does not sit beside a metal. Match cell (Voltis) and Tracebind
+//    (Auric) form first. A metal still left is taken one-for-one.
 // 3. Advanced processes. These molecules form only inside a process window
 //    and come apart outside it. Dense plate needs at least 700 K and 50 bar.
-//    Aether wire exists only at or below 78 K; warmer, the metals are the
-//    ordinary alloy. A formula you charged yourself is kept while it holds
-//    and is returned to the basic pieces when it does not.
+//    Aether wire is one Aetherine and one Cuprel, and only at or below 78 K.
+//    Warmer, those metals are the ordinary alloy. A formula you charged
+//    yourself is kept while it holds and returns to the basic pieces when
+//    it does not.
 //
 // Nothing is flagged unstable or impossible. Stronger electromagnetic
 // interaction and higher pressure hold a listed bond a little further.
@@ -58,7 +63,7 @@ const COMPOUNDS = Object.freeze([
   compound("Galvan halide", { el_galvan: 1, el_halex: 1 }, 98, 1800),
   compound("Lattis halide", { el_lattis: 1, el_halex: 2 }, 96, 1700),
   compound("Thermis halide", { el_thermis: 1, el_halex: 2 }, 94, 1600),
-  compound("Water", { el_hydrol: 2, el_pyron: 1 }, 90, 2200),
+  compound("Water", { el_hydrol: 1, el_pyron: 1 }, 90, 2200),
   compound("Carbex dioxide", { el_carbex: 1, el_pyron: 2 }, 88, 2500),
   compound("Silica", { el_siltex: 1, el_pyron: 2 }, 86, 2000),
   compound("Ferron oxide", { el_ferron: 2, el_pyron: 3 }, 84, 1800),
@@ -68,9 +73,13 @@ const COMPOUNDS = Object.freeze([
   compound("Heattile", { el_vitrin: 2, el_siltex: 1 }, 56, 2200),
   compound("Dielectric", { el_galvan: 1, el_vitrin: 2 }, 40, 1200),
   compound("Crack dust", { el_fulmin: 1, el_siltex: 4 }, 38, 450),
-  compound("Aether wire", { el_aetherine: 1, el_cuprel: 2 }, 36, 900, { advanced: "cold", ceiling: 78 }),
+  compound("Aether wire", { el_aetherine: 1, el_cuprel: 1 }, 36, 900, { advanced: "cold", ceiling: 78 }),
   compound("Quiet mass", { el_plumbite: 2, el_umbral: 1 }, 34, 2400),
   compound("Dense plate", { el_ferron: 2, el_plumbite: 2, el_umbral: 1 }, 32, 2400),
+  compound("Match cell", { el_voltis: 1, el_bindor: 1 }, 92, 1500),
+  compound("Cuprel halide", { el_cuprel: 1, el_halex: 1 }, 80, 1400),
+  compound("Argel halide", { el_argel: 1, el_halex: 1 }, 70, 1100),
+  compound("Ferron halide", { el_ferron: 1, el_halex: 2 }, 55, 1000),
   compound("Tracebind", { el_bindor: 1, el_auric: 1 }, 30, 1100),
 ].sort((a, b) => b.affinity - a.affinity));
 
@@ -236,6 +245,41 @@ function platePhase(charges, assembledRows, environment) {
   return charged ? "plate" : "feedstock";
 }
 
+function pairMatchmaker(spare, posted, made) {
+  const bindor = spare.el_bindor || 0;
+  if (!(bindor > 1e-8)) return;
+  const metals = Object.entries(spare)
+    .filter(([elementId, amount]) => amount > 1e-8 && ATOM[elementId]?.state === "metal")
+    .sort((a, b) => {
+      const reactivity = (ELEMENTS_BY_ID[b[0]].chemical_reactivity || 0) - (ELEMENTS_BY_ID[a[0]].chemical_reactivity || 0);
+      if (reactivity !== 0) return reactivity;
+      return ELEMENTS_BY_ID[a[0]].name.localeCompare(ELEMENTS_BY_ID[b[0]].name);
+    });
+  for (const [metalId, metalAmount] of metals) {
+    const counts = { el_bindor: 1, [metalId]: 1 };
+    const matched = COMPOUNDS.find((item) => sameCounts(item.counts, counts));
+    if (matched && !forms(matched, posted)) continue;
+    const rows = rowsOf(counts);
+    const facts = cohesion(rows, posted.electromagnetic);
+    const temperature = Number(posted.temperature);
+    const broken = facts.impossible || (Number.isFinite(temperature) && temperature > facts.limit);
+    if (broken) continue;
+    const least = Math.min(bindor, metalAmount);
+    if (!(least > 1e-8)) return;
+    spare.el_bindor = bindor - least;
+    spare[metalId] = metalAmount - least;
+    if (spare.el_bindor < 1e-8) spare.el_bindor = 0;
+    if (spare[metalId] < 1e-8) spare[metalId] = 0;
+    made.push({
+      name: matched ? matched.name : elementFormula(rows),
+      counts,
+      moles: least,
+      mass: (least * molarMass(rows)) / 1000,
+    });
+    return;
+  }
+}
+
 export function balanceSolution(charges, assembledRows, environment) {
   const posted = environment || {};
   const inputs = [];
@@ -336,6 +380,8 @@ export function balanceSolution(charges, assembledRows, environment) {
       mass,
     });
   }
+
+  pairMatchmaker(spare, posted, made);
 
   // Basic alloy: one formula unit of each spare metal, limited by the
   // scarcest. The rest of each metal stays that metal. Subscripts are 1.
