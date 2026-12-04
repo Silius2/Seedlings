@@ -86,6 +86,58 @@ function maxCovalentOrder(a, b) {
   return 1;
 }
 
+function gcd(a, b) {
+  let x = Math.abs(a);
+  let y = Math.abs(b);
+  while (y) {
+    const next = x % y;
+    x = y;
+    y = next;
+  }
+  return x || 1;
+}
+
+// The pot uses this, not the name list. Ionic pairs take the charge-balanced
+// counts. A covalent pair is equimolar when either side has one valence, and
+// otherwise the reduced valence ratio, capped so a subscript stays 1 or 2.
+export function pairRecipe(idA, idB) {
+  const rawA = BONDING[idA];
+  const rawB = BONDING[idB];
+  if (!rawA || !rawB || idA === idB) return null;
+  if (rawA.kind === "metal" && rawB.kind === "metal") return null;
+  // Halex salts metals. A metalloid does not take the halogen; freed Halex stays Halex₂.
+  const halogen = idA === "el_halex" || idB === "el_halex";
+  if (halogen && (rawA.kind === "metalloid" || rawB.kind === "metalloid")) return null;
+  const a = { ...rawA, elementId: idA };
+  const b = { ...rawB, elementId: idB };
+  const kind = bondClass(a, b);
+  if (!kind) return null;
+  const order = kind === "covalent" ? maxCovalentOrder(a, b) : 1;
+  const delta = Math.abs(a.en - b.en);
+  const energy = kind === "ionic" ? 3.1 : kind === "metallic" ? 1.35 : order + delta * 0.2;
+  return { kind, order, energy, counts: pairCounts(a, b, kind) };
+}
+
+function pairCounts(a, b, kind) {
+  if (kind === "ionic") {
+    const metal = a.kind === "metal" ? a : b;
+    const other = metal === a ? b : a;
+    const g = gcd(metal.charge || 1, other.ionic || 1);
+    return {
+      [metal.elementId]: (other.ionic || 1) / g,
+      [other.elementId]: (metal.charge || 1) / g,
+    };
+  }
+  const va = Math.max(1, a.valence);
+  const vb = Math.max(1, b.valence);
+  if (va === 1 || vb === 1) return { [a.elementId]: 1, [b.elementId]: 1 };
+  const g = gcd(va, vb);
+  const countA = vb / g;
+  const countB = va / g;
+  if (countA > 2 || countB > 2) return { [a.elementId]: 1, [b.elementId]: 1 };
+  return { [a.elementId]: countA, [b.elementId]: countB };
+}
+
 function idealLength(a, b, kind, order, electromagnetic) {
   const orderScale = order === 3 ? 0.78 : order === 2 ? 0.86 : 1;
   const kindScale = kind === "ionic" ? 0.94 : kind === "metallic" ? 1.12 : 1;

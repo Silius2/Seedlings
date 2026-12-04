@@ -1,6 +1,6 @@
 // Qualitative molecule bench. Not a quantum solver and not a curve.
-// Inside the temperature/pressure envelope the published vector is flat.
-// Outside it, the vector is withheld and a closed-vocabulary failure is posted.
+// The pot already broke what does not hold, so an assayed molecule publishes
+// its vector. The catalog envelope does not overrule that.
 // Named rules below are the editable interior. The atlas never gave magnitudes.
 
 import {
@@ -366,14 +366,6 @@ export function simulate(composition, environmentInput) {
   finishProfile(profile);
 
   const departure = departureOf(profile, environment);
-  const inside = departure.temperature === "inside" && departure.pressure === "inside";
-  const failures = [];
-  if (!inside) {
-    failures.push("environment_out_of_envelope");
-    if (departure.temperature === "above") failures.push("thermal_decomposition");
-  }
-  vet(failures, HAZARD_OK, "failure");
-
   const notes = [...profile.notes];
   if (rejected.length > 0) notes.unshift(refusalNote(rejected));
   if (identity.kind === "native") {
@@ -400,28 +392,6 @@ export function simulate(composition, environmentInput) {
     class: "molecule",
     kind: identity.kind,
   };
-
-  if (!inside) {
-    return {
-      schema_version: SCHEMA_VERSION,
-      empty: false,
-      identity: baseIdentity,
-      composition: rows.map((row) => ({ ...row })),
-      environment: postedEnvironment(environment),
-      envelope,
-      inside: false,
-      departure,
-      failures,
-      conditions: [],
-      vector: null,
-      baseline: null,
-      phase_at_reference: null,
-      containment_needs: [],
-      hazards: [],
-      reactions: [...identity.reactions],
-      notes,
-    };
-  }
 
   const baselineEnv = { ...environment, electromagnetic: 1, massScale: 1 };
   const vector = publishVector(profile, environment);

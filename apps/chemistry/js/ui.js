@@ -333,9 +333,8 @@ function renderReadout() {
   }
 
   const elemental = result.composition.length === 1;
-  const failure = !elemental && !result.inside;
-  readout.classList.toggle("failure", failure);
-  summary.dataset.status = failure ? "failure" : "inside";
+  readout.classList.remove("failure");
+  summary.dataset.status = "inside";
   const env = result.environment;
   const posted = `<p class="posted">
       <span>Posted <b id="posted-temperature">${Math.round(env.temperature)}</b> K</span>
@@ -355,9 +354,7 @@ function renderReadout() {
       <p class="flat">${esc(element.job)}</p>`;
     return;
   }
-  const verdict = failure
-    ? `<p class="verdict bad">Outside the range where this molecule holds.</p>`
-    : `<p class="verdict ok">Inside its range</p>`;
+  const verdict = `<p class="verdict ok">The bonds hold at this posting.</p>`;
   const vectorBlock = result.vector
     ? `<div class="group"><h3>Character</h3>${VECTOR_FIELDS.map(([field, label]) => meter(field, label, result.vector, result.baseline)).join("")}</div>`
     : "";
