@@ -1,7 +1,8 @@
 // One pot. Products are a fixed function of the charged formulas, temperature,
 // pressure, and the electromagnetic pin. Mass scale does not enter.
 // Every pair has one score, including an element with itself and metal with
-// metal. Each element is split in proportion to those scores. Names are
+// metal. A single formula left alone stays itself while those bonds score.
+// Mixed formulas split each element in proportion to the scores. Names are
 // applied only after the amounts exist. A charged Dense plate stays intact
 // unless that charge is hot and below 50 bar; the same atoms under another
 // formula are just atoms.
@@ -37,7 +38,6 @@ const ATOM = Object.freeze({
 });
 
 const SUBSCRIPT = ["₀", "₁", "₂", "₃", "₄", "₅", "₆", "₇", "₈", "₉"];
-const AETHER_COLD = 78;
 const PLATE_HOT = 700;
 const PLATE_PRESSURE = 50;
 
@@ -121,9 +121,32 @@ function sameCounts(expected, actual) {
   return true;
 }
 
-function postedTemperature(environment) {
-  const temperature = Number(environment && environment.temperature);
-  return Number.isFinite(temperature) ? temperature : 290;
+function countsKey(counts) {
+  return Object.keys(counts).sort().map((id) => `${id}:${counts[id]}`).join("|");
+}
+
+// A lone formula stays while every bond in it still scores. Dense plate also
+// breaks on its own hot, low-pressure rule. Mixtures do not take this path.
+function formulaHolds(counts, environment) {
+  if (isDensePlate(counts)) return plateHolds(environment);
+  const ids = Object.keys(counts).filter((id) => counts[id] > 0).sort();
+  if (ids.length === 0) return false;
+  if (ids.length === 1 && counts[ids[0]] < 2) return true;
+  const pairs = [];
+  if (ids.length === 1) pairs.push([ids[0], ids[0]]);
+  else {
+    for (let i = 0; i < ids.length; i += 1) {
+      for (let j = i + 1; j < ids.length; j += 1) pairs.push([ids[i], ids[j]]);
+    }
+  }
+  let live = 0;
+  for (const [left, right] of pairs) {
+    const recipe = pairRecipe(left, right);
+    if (!recipe) continue;
+    if (!(scoreRecipe(recipe, environment) > 0)) return false;
+    live += 1;
+  }
+  return live > 0;
 }
 
 function knownName(counts) {
@@ -131,11 +154,8 @@ function knownName(counts) {
   return found ? found.name : "";
 }
 
-function labelCounts(counts, temperature) {
+function labelCounts(counts) {
   const named = knownName(counts);
-  if (named === "Aether wire" && Number.isFinite(temperature) && temperature > AETHER_COLD) {
-    return elementFormula(rowsOf(counts));
-  }
   if (named) return named;
   return elementFormula(rowsOf(counts));
 }
@@ -223,6 +243,7 @@ export function balanceSolution(charges, assembledRows, environment) {
   const inputs = [];
   const pool = {};
   const batches = new Map();
+  const kept = [];
   for (const charge of charges || []) {
     const mass = Number(charge.mass);
     if (!(mass > 0)) continue;
@@ -231,25 +252,35 @@ export function balanceSolution(charges, assembledRows, environment) {
     const unitMass = molarMass(composition);
     const formulaMoles = (mass * 1000) / unitMass;
     const counts = compositionCounts(composition);
-    const name = labelCounts(counts, postedTemperature(posted));
+    const name = labelCounts(counts);
     const existing = inputs.find((input) => input.name === name);
     if (existing) existing.mass += mass;
     else inputs.push({ name, mass });
-    if (isDensePlate(counts) && plateHolds(posted)) {
-      addBatch(batches, counts, formulaMoles);
-      continue;
-    }
-    for (const row of composition) {
-      pool[row.elementId] = (pool[row.elementId] || 0) + formulaMoles * row.count;
-    }
+    kept.push({ counts, formulaMoles });
   }
   if (inputs.length === 0) return { equations: [], products: [], plate: "" };
 
-  settleScores(pool, posted, batches);
+  const loneKey = kept.length > 0 ? countsKey(kept[0].counts) : "";
+  const lone = kept.length > 0 && kept.every((item) => countsKey(item.counts) === loneKey);
+  if (lone && formulaHolds(kept[0].counts, posted)) {
+    const moles = kept.reduce((sum, item) => sum + item.formulaMoles, 0);
+    addBatch(batches, kept[0].counts, moles);
+  } else {
+    for (const item of kept) {
+      if (isDensePlate(item.counts) && plateHolds(posted)) {
+        addBatch(batches, item.counts, item.formulaMoles);
+        continue;
+      }
+      for (const [elementId, count] of Object.entries(item.counts)) {
+        pool[elementId] = (pool[elementId] || 0) + item.formulaMoles * count;
+      }
+    }
+    settleScores(pool, posted, batches);
+  }
 
   const made = [...batches.values()].map((batch) => ({
     ...batch,
-    name: labelCounts(batch.counts, postedTemperature(posted)),
+    name: labelCounts(batch.counts),
   }));
 
   const products = made.map((item) => {

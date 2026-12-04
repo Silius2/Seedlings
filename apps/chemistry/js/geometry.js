@@ -120,7 +120,9 @@ export function pairRecipe(idA, idB) {
   const energy = bondEnergy(a, b);
   if (!(energy > 0)) return null;
   const polarity = Math.min(1, Math.abs(a.en - b.en) / IONIC_DELTA);
-  const ceilingBase = Math.max(200, 1800 + order * 400 - polarity * 1000);
+  // 800 stays above 500 K even at 0 bar (the pressure term floors at 0.01)
+  // and at the low end of the electromagnetic pin.
+  const ceilingBase = Math.max(800, 1800 + order * 400 - polarity * 1000);
   return { kind, order, energy, ceilingBase, counts: pairCounts(a, b, kind) };
 }
 
@@ -148,6 +150,8 @@ function pairCounts(a, b, kind) {
   }
   const va = Math.max(1, a.valence);
   const vb = Math.max(1, b.valence);
+  // A valence of 1 has one site, so the pair is one and one. Water is Hydrol₁Pyron₁.
+  if (va === 1 || vb === 1) return { [a.elementId]: 1, [b.elementId]: 1 };
   const g = gcd(va, vb);
   return { [a.elementId]: vb / g, [b.elementId]: va / g };
 }
