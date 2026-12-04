@@ -89,12 +89,13 @@ export function molarMass(composition) {
 }
 
 function formatMass(kg) {
-  if (!Number.isFinite(kg)) return "0";
+  if (!Number.isFinite(kg) || kg === 0) return "0";
   const abs = Math.abs(kg);
   if (abs >= 100) return String(Math.round(kg));
   if (abs >= 10) return String(Math.round(kg * 10) / 10);
-  const rounded = Math.round(kg * 1000) / 1000;
-  return String(rounded);
+  if (abs >= 0.001) return String(Math.round(kg * 1000) / 1000);
+  const digits = Math.min(6, Math.ceil(-Math.log10(abs)));
+  return kg.toFixed(digits);
 }
 
 function formatMoles(moles) {
@@ -352,18 +353,7 @@ export function balanceSolution(charges, assembledRows, environment) {
       name: item.name,
     };
   });
-  products.sort((a, b) => b.mass - a.mass);
-  const inputMass = inputs.reduce((sum, input) => sum + input.mass, 0);
-  const dust = products.filter((product, index) => index > 0 && product.mass < inputMass * 0.01);
-  if (products[0] && dust.length) {
-    for (const bit of dust) products[0].mass += bit.mass;
-    for (const bit of dust) {
-      const at = products.indexOf(bit);
-      if (at >= 0) products.splice(at, 1);
-    }
-  }
-  const productMass = products.reduce((sum, product) => sum + product.mass, 0);
-  if (products.length > 0) products[0].mass += inputMass - productMass;
+  products.sort((a, b) => b.mass - a.mass || a.name.localeCompare(b.name));
 
   const right = products
     .map((product) => `${formatMass(product.mass)} kg ${product.name}`)

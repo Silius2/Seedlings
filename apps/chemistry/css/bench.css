@@ -233,7 +233,14 @@ select:focus-visible {
   gap: 8px;
 }
 
+.title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 #clear,
+.reset,
 .remove,
 .stepper button {
   background: transparent;
@@ -245,6 +252,7 @@ select:focus-visible {
 }
 
 #clear:hover,
+.reset:hover,
 .remove:hover,
 .stepper button:hover { color: var(--ink); border-color: var(--copper); }
 

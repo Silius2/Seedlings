@@ -495,6 +495,27 @@ chargesBox.addEventListener("input", (event) => {
   renderReadout();
 });
 
+document.querySelector("#reset-preview").addEventListener("click", () => {
+  charges = [];
+  assayKey = "";
+  assayed = null;
+  paintCharges();
+  paintSelection();
+  renderReadout();
+});
+
+document.querySelector("#reset-environment").addEventListener("click", () => {
+  temperature.value = "290";
+  temperatureNum.value = "290";
+  pressureNum.value = "1";
+  pressure.value = pressureToSlider(1);
+  electromagnetic.value = "100";
+  electromagneticNum.value = "1";
+  mass.value = "100";
+  massNum.value = "1";
+  renderReadout();
+});
+
 chargesBox.addEventListener("click", (event) => {
   const add = event.target.closest("[data-add-charge]");
   const remove = event.target.closest("[data-remove-charge]");
