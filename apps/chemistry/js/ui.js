@@ -31,7 +31,12 @@ const previewRoot = document.querySelector("#preview");
 const previewShape = document.querySelector("#preview-shape");
 const previewLength = document.querySelector("#preview-length");
 const previewCanvas = document.querySelector("#preview-canvas");
-const previewView = mountPreview(previewCanvas, document.querySelector("#preview-tip"));
+const plateMemory = { signature: "", phase: "" };
+let assayKey = "";
+const previewView = mountPreview(previewCanvas, document.querySelector("#preview-tip"), (key) => {
+  assayKey = key;
+  renderReadout();
+});
 const chargesBox = document.querySelector("#charges");
 const solutionFormula = document.querySelector("#solution-formula");
 let previewKey = "";
@@ -132,7 +137,7 @@ function paintSelection() {
 }
 
 function sharedOptionsMarkup(selected) {
-  const natives = ["el_ferron", "el_hydrol", "el_fulmin", "el_aetherine", "el_cuprel", "el_nullon"]
+  const natives = ["el_ferron", "el_aetherine", "el_cuprel", "el_nullon"]
     .map((id) => {
       const element = ELEMENTS_BY_ID[id];
       const value = `native:${id}`;
@@ -146,7 +151,7 @@ function sharedOptionsMarkup(selected) {
       .join(" ");
     return `<option value="${molecule.id}" ${selected === molecule.id ? "selected" : ""}>${esc(molecule.name)} · ${esc(formulaText)}</option>`;
   }).join("");
-  return `<option value="" ${selected ? "" : "selected"}>Assembled formula</option><optgroup label="Natives">${natives}</optgroup><optgroup label="Illustrative compounds">${shared}</optgroup>`;
+  return `<option value="" ${selected ? "" : "selected"}>Assembled formula</option><optgroup label="Elemental">${natives}</optgroup><optgroup label="Molecules">${shared}</optgroup>`;
 }
 
 function buildSharedOptions() {
@@ -170,11 +175,13 @@ function matchingChoice() {
   if (rows.length === 0) return "";
   if (rows.some((row) => row.isotope === "rare")) return "";
   const counts = countsOf(rows);
-  const ids = Object.keys(counts);
-  if (ids.length === 1) return `native:${ids[0]}`;
   const key = countKey(counts);
   const shared = SHARED_MOLECULES.find((molecule) => countKey(molecule.counts) === key);
-  return shared ? shared.id : "";
+  if (shared) return shared.id;
+  const ids = Object.keys(counts);
+  const pairs = new Set(["el_hydrol", "el_fulmin", "el_pyron", "el_halex"]);
+  if (ids.length === 1 && counts[ids[0]] === 1 && !pairs.has(ids[0])) return `native:${ids[0]}`;
+  return "";
 }
 
 function autoName() {
@@ -362,20 +369,25 @@ function tokenList(tokens, gloss) {
 }
 
 function renderReadout() {
+  const environment = readEnvironment();
+  const solution = balanceSolution(charges, rows, environment, plateMemory);
+  if (!solution.products.some((product) => product.key === assayKey)) assayKey = "";
+  const subject = solution.products.find((product) => product.key === assayKey);
+  const subjectRows = subject ? subject.rows : rows;
   let result;
   try {
-    result = simulate(rows, readEnvironment());
+    result = simulate(subjectRows, environment);
   } catch (error) {
     readout.classList.add("failure");
     summary.textContent = `Bench error. ${error.message}`;
     assayBody.innerHTML = "";
-    syncPreview(null);
+    syncPreview(null, environment);
     return;
   }
 
-  syncPreview(result);
+  syncPreview(solution, environment);
   syncName(result);
-  const name = chosenName(result);
+  const name = subject ? subject.name : chosenName(result);
   const text = summaryText(result, name);
   summary.textContent = text;
   summary.dataset.temperature = String(Math.round(result.environment.temperature));
@@ -396,8 +408,13 @@ function renderReadout() {
       <span>mass scale <b id="posted-mass">${env.massScale.toFixed(2)}</b></span>
     </p>`;
 
+  const clickHint = subject
+    ? `<p class="flat">Assay of the molecule you clicked in the preview.</p>`
+    : `<p class="flat">Click a molecule in the preview to assay it. Until then this is the assembled formula.</p>`;
+
   if (result.empty) {
     assayBody.innerHTML = `${posted}
+      ${clickHint}
       <p class="position">No molecule is posted, so there is no envelope and no vector. The figures above still follow the controls.</p>
       ${notesBlock(result.notes)}
       ${finePrint()}`;
@@ -453,13 +470,13 @@ function renderReadout() {
         .join("")}</ul><p class="flat">Contracts only. This bench does not run a reaction or build a machine.</p></div>`
     : "";
 
-  assayBody.innerHTML = `${identityBlock}${posted}
+  assayBody.innerHTML = `${clickHint}${identityBlock}${posted}
     <p class="position">${esc(envelopeLine)} ${esc(positionSentence(result))}</p>
     ${verdict}${vectorBlock}${notesBlock(result.notes)}${composition}${reactions}${finePrint()}`;
 }
 
-function syncPreview(result) {
-  if (!result) {
+function syncPreview(solution, environment) {
+  if (!solution) {
     previewView.show([], { refit: true });
     previewKey = "";
     previewShape.textContent = "Assemble a formula and a mass.";
@@ -475,9 +492,8 @@ function syncPreview(result) {
     return;
   }
 
-  const solution = balanceSolution(charges, rows, result.environment);
   const models = solution.products.map((product) => {
-    const geometry = buildGeometry(product.rows, result.environment.electromagnetic);
+    const geometry = buildGeometry(product.rows, environment.electromagnetic);
     return {
       key: product.key,
       atoms: geometry.atoms,
@@ -486,6 +502,7 @@ function syncPreview(result) {
       massText: product.massText,
       shape: geometry.shape,
       meanLength: geometry.meanLength,
+      selected: product.key === assayKey,
     };
   });
   const key = models.map((model) => model.key).join("||");

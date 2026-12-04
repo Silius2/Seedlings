@@ -127,10 +127,10 @@ function seedId(counts) {
 }
 
 function identify(counts) {
-  const ids = Object.keys(counts);
-  if (ids.length === 1) return nativeRecord(ELEMENTS_BY_ID[ids[0]]);
   const shared = SHARED_BY_KEY.get(countKey(counts));
   if (shared) return shared;
+  const ids = Object.keys(counts);
+  if (ids.length === 1 && counts[ids[0]] === 1) return nativeRecord(ELEMENTS_BY_ID[ids[0]]);
   return {
     id: seedId(counts),
     name: null,
@@ -262,7 +262,7 @@ function applyCharacterRules(profile, bag) {
     add(profile.hazards, "explosive");
     add(profile.containment, "inert_blanketed");
     add(profile.containment, "pressure_rated");
-    profile.notes.push("Burn oil: chemical fuel, explosive behaviour moderate.");
+    profile.notes.push("Hydrol and Pyron prefer water. Anything past that ratio stays in its elemental form.");
   }
 
   if (bag.has("el_pyron") && bag.has("el_hydrol") && bag.has("el_fulmin")) {

@@ -61,8 +61,8 @@ const COMPOUNDS = Object.freeze([
   compound("Dielectric", { el_galvan: 1, el_vitrin: 2 }, 40, 1200),
   compound("Crack dust", { el_fulmin: 1, el_siltex: 4 }, 38, 450),
   compound("Aether wire", { el_aetherine: 1, el_cuprel: 2 }, 36, 900),
-  compound("Quiet mass", { el_plumbite: 2, el_umbral: 1 }, 34, 1400),
-  compound("Dense plate", { el_ferron: 2, el_plumbite: 2, el_umbral: 1 }, 32, 1700),
+  compound("Quiet mass", { el_plumbite: 2, el_umbral: 1 }, 34, 2400),
+  compound("Dense plate", { el_ferron: 2, el_plumbite: 2, el_umbral: 1 }, 32, 2400),
   compound("Tracebind", { el_bindor: 1, el_auric: 1 }, 30, 1100),
 ].sort((a, b) => b.affinity - a.affinity));
 
@@ -164,7 +164,46 @@ function holds(split, environment) {
   return temperature <= bondLimit(split, environment);
 }
 
-export function balanceSolution(charges, assembledRows, environment) {
+// Dense plate and Quiet mass are the same atoms in two arrangements.
+// Forge heat is 700 K. High pressure is 50 bar.
+// Feedstock (Quiet mass + Ferron) becomes plate only when both are posted.
+// Plate breaks only when it is forged-hot and the pressure is low.
+// Below the forge heat the plate stays, including after the pressure comes down.
+// The bench keeps which arrangement this pot is in. There is no clock.
+const FORGE_TEMPERATURE = 700;
+const FORGE_PRESSURE = 50;
+
+function chargeSignature(charges, assembledRows) {
+  return (charges || [])
+    .map((charge) => `${charge.choice || ""}:${charge.mass}:${compositionKey(compositionOf(charge.choice, assembledRows))}`)
+    .join("||");
+}
+
+function compositionCounts(composition) {
+  const counts = {};
+  for (const row of composition) counts[row.elementId] = (counts[row.elementId] || 0) + row.count;
+  return counts;
+}
+
+function isDensePlate(composition) {
+  const counts = compositionCounts(composition);
+  return counts.el_ferron === 2
+    && counts.el_plumbite === 2
+    && counts.el_umbral === 1
+    && Object.keys(counts).length === 3;
+}
+
+function plateTransition(phase, environment) {
+  const temperature = Number(environment.temperature);
+  const pressure = Number(environment.pressure);
+  const hot = Number.isFinite(temperature) && temperature >= FORGE_TEMPERATURE;
+  const pressed = Number.isFinite(pressure) && pressure >= FORGE_PRESSURE;
+  if (phase !== "plate" && hot && pressed) return "plate";
+  if (phase === "plate" && hot && !pressed) return "feedstock";
+  return phase === "plate" ? "plate" : "feedstock";
+}
+
+export function balanceSolution(charges, assembledRows, environment, memory) {
   const posted = environment || {};
   const inputs = [];
   const moles = {};
@@ -183,10 +222,40 @@ export function balanceSolution(charges, assembledRows, environment) {
       moles[row.elementId] = (moles[row.elementId] || 0) + formulaMoles * row.count;
     }
   }
-  if (inputs.length === 0) return { equations: [], products: [] };
+  if (inputs.length === 0) return { equations: [], products: [], plate: "" };
+
+  const relevant = (moles.el_plumbite || 0) > 0 && (moles.el_umbral || 0) > 0;
+  const signature = chargeSignature(charges, assembledRows);
+  let phase = "";
+  if (relevant) {
+    const remembered = memory && memory.signature === signature && memory.phase;
+    phase = remembered
+      ? memory.phase
+      : (charges || []).some((charge) => isDensePlate(compositionOf(charge.choice, assembledRows)))
+        ? "plate"
+        : "feedstock";
+    phase = plateTransition(phase, posted);
+    if (memory) {
+      memory.signature = signature;
+      memory.phase = phase;
+    }
+  } else if (memory) {
+    memory.signature = signature;
+    memory.phase = "";
+  }
+
+  const sequence = [];
+  if (phase === "plate") {
+    const dense = COMPOUNDS.find((item) => item.name === "Dense plate");
+    if (dense) sequence.push(dense);
+  }
+  for (const item of COMPOUNDS) {
+    if (item.name === "Dense plate") continue;
+    sequence.push(item);
+  }
 
   const made = [];
-  for (const item of COMPOUNDS) {
+  for (const item of sequence) {
     if (!holds(item.split, posted)) continue;
     let amount = Infinity;
     for (const [elementId, coeff] of Object.entries(item.counts)) {
@@ -248,6 +317,7 @@ export function balanceSolution(charges, assembledRows, environment) {
 
   return {
     equations,
+    plate: phase,
     products: products.map((product) => ({
       ...product,
       massText: `${formatMass(product.mass)} kg`,
