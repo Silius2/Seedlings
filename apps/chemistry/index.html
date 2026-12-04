@@ -12,7 +12,7 @@
       <header class="top">
         <p class="eyebrow">Seedlings · Chemistry</p>
         <h1>Bench</h1>
-        <p class="lede">Assemble a molecule from the periodic table, then post temperature, pressure, and a regional constant. The preview draws its primary bonds in three dimensions. Inside the envelope the vector is flat. Outside it, a listed failure and no stand-in numbers.</p>
+        <p class="lede">Click an element to charge the preview. Known molecules are listed beside it. Post temperature, pressure, and a regional constant, then read the assay of the molecule you select.</p>
       </header>
 
       <main class="bench">
@@ -20,16 +20,18 @@
 
         <section id="preview" class="panel" aria-labelledby="preview-title">
           <div class="panel-head">
-            <h2 id="preview-title">Chemical preview</h2>
-            <p id="preview-shape" class="hint">Assemble a formula and a mass.</p>
+            <div class="title-row">
+              <h2 id="preview-title">Chemical preview</h2>
+              <button type="button" id="reset-preview" class="reset">Reset</button>
+            </div>
+            <p id="preview-shape" class="hint">Click an element to add it.</p>
           </div>
           <div id="charges" class="charges"></div>
           <div id="solution" class="solution" aria-live="polite">
-            <p id="solution-formula" class="solution-formula">Enter a formula and a mass.</p>
+            <p id="solution-formula" class="solution-formula">Click an element to add it.</p>
           </div>
           <div class="stage">
             <canvas id="preview-canvas" aria-label="Three-dimensional molecules in the solution"></canvas>
-            <p id="preview-warn" class="preview-warn" hidden></p>
             <p id="preview-tip" class="preview-tip" hidden></p>
           </div>
           <div class="preview-meta">
@@ -42,31 +44,48 @@
             </ul>
             <p id="preview-length" class="hint" hidden></p>
           </div>
-          <p class="hint">Drag a molecule to turn it. Each one spins on its own. Hover a bond to read its type. The view fits when a molecule is added or removed. Bond length follows the electromagnetic pin.</p>
+          <p class="hint">Hold and drag a molecule to turn that one. Click it to assay it. Hover a bond to read its type. The view fits when a molecule is added or removed. Bond length follows the electromagnetic pin.</p>
         </section>
 
         <section id="assembly" class="panel" aria-labelledby="assembly-title">
           <div class="panel-head">
             <h2 id="assembly-title">Molecule</h2>
-            <button id="clear" type="button">Clear</button>
           </div>
-          <p id="formula" class="formula">No formula yet.</p>
-          <ol id="constituents"></ol>
+          <p class="hint">Molecules you already know. Choose one to charge the preview. Assemble a new one by clicking the table.</p>
           <label class="field">
-            <span>Display name</span>
-            <input id="display-name" type="text" maxlength="48" autocomplete="off" placeholder="Name appears with a formula" spellcheck="false">
+            <span>Search</span>
+            <input id="molecule-search" type="search" placeholder="Name, formula, or description" autocomplete="off">
           </label>
-          <label class="field">
-            <span>Load a shared record</span>
-            <select id="shared-load">
-              <option value="">Assembled formula</option>
-            </select>
-          </label>
-          <p class="hint">Any other formula stays seed-local. This bench does not diffuse it.</p>
+          <div class="filter-block">
+            <div class="chips" role="group" aria-label="Whose molecules">
+              <button type="button" data-source="all" aria-pressed="true">All</button>
+              <button type="button" data-source="yours" aria-pressed="false">Yours</button>
+              <button type="button" data-source="shared" aria-pressed="false">Shared</button>
+            </div>
+            <label class="field">
+              <span>Family</span>
+              <select id="molecule-family">
+                <option value="">Any family</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Sort</span>
+              <select id="molecule-sort">
+                <option value="name">Name</option>
+                <option value="formula">Formula</option>
+              </select>
+            </label>
+          </div>
+          <div id="molecule-list" class="catalog"></div>
         </section>
 
         <section id="environment" class="panel" aria-labelledby="environment-title">
-          <h2 id="environment-title">Posted environment</h2>
+          <div class="panel-head">
+            <div class="title-row">
+              <h2 id="environment-title">Posted environment</h2>
+              <button type="button" id="reset-environment" class="reset">Reset</button>
+            </div>
+          </div>
 
           <div class="control">
             <div class="control-top">
@@ -124,8 +143,20 @@
 
         <section id="readout" class="panel slip" aria-labelledby="readout-title">
           <h2 id="readout-title">Assay</h2>
-          <p id="live-summary" class="summary" aria-live="polite">Assemble a molecule to post an assay.</p>
+          <p id="live-summary" class="summary" aria-live="polite">Select a molecule to post an assay.</p>
           <div id="assay-body"></div>
+          <form id="save-molecule" class="save-molecule">
+            <label class="field">
+              <span>Name</span>
+              <input id="save-name" type="text" maxlength="48" autocomplete="off" placeholder="Name for your list">
+            </label>
+            <label class="field">
+              <span>Description</span>
+              <textarea id="save-note" rows="4" maxlength="400" placeholder="Optional. Search uses this text."></textarea>
+            </label>
+            <button type="submit">Save molecule</button>
+            <p id="save-status" class="hint"></p>
+          </form>
         </section>
       </main>
     </div>

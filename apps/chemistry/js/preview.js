@@ -1,4 +1,5 @@
-// Several molecules in one view. Each spins on its own.
+// Several molecules in one view. They stay still until dragged.
+// A drag turns only the molecule under the pointer. A click selects it.
 // The camera fits when a molecule is added or removed. There is no scroll zoom.
 
 const FAMILY_COLOR = {
@@ -18,7 +19,7 @@ const BOND_COLOR = {
   Metallic: "#e3a04a",
 };
 
-export function mountPreview(canvas, tip) {
+export function mountPreview(canvas, tip, onPick) {
   const ctx = canvas.getContext("2d");
   let molecules = [];
   let scales = new Map();
@@ -26,10 +27,11 @@ export function mountPreview(canvas, tip) {
   let dragIndex = -1;
   let lastX = 0;
   let lastY = 0;
+  let dragDistance = 0;
   let hover = null;
   let projected = { atoms: [], bonds: [], cells: [] };
 
-  function frame(time) {
+  function frame() {
     const width = canvas.clientWidth || 640;
     const height = canvas.clientHeight || 320;
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
@@ -41,7 +43,7 @@ export function mountPreview(canvas, tip) {
     ctx.clearRect(0, 0, width, height);
     ctx.fillStyle = "#120e0b";
     ctx.fillRect(0, 0, width, height);
-    projected = projectAll(width, height, time || 0);
+    projected = projectAll(width, height);
     const atoms = projected.atoms.slice().sort((a, b) => a.depth - b.depth);
     const bonds = projected.bonds.slice().sort((a, b) => a.depth - b.depth);
     for (const atom of atoms) drawAtom(atom, atom === hover);
@@ -56,18 +58,19 @@ export function mountPreview(canvas, tip) {
     }
     canvas.dataset.molecules = String(molecules.length);
     molecules.forEach((molecule, index) => {
-      canvas.dataset[`yaw${index}`] = pose(molecule, index, time || 0).yaw.toFixed(3);
+      canvas.dataset[`yaw${index}`] = molecule.yawHold.toFixed(3);
+      canvas.dataset[`pitch${index}`] = molecule.pitchHold.toFixed(3);
     });
   }
 
-  function projectAll(width, height, time) {
+  function projectAll(width, height) {
     const cells = cellsFor(molecules.length, width, height);
     const atoms = [];
     const bonds = [];
     const drawn = [];
     molecules.forEach((molecule, index) => {
       const cell = cells[index];
-      const spin = pose(molecule, index, time);
+      const spin = pose(molecule);
       const span = spanOf(molecule);
       if (!scales.has(molecule.key)) scales.set(molecule.key, (Math.min(cell.w, cell.h) * 0.26) / span);
       const scale = scales.get(molecule.key);
@@ -98,19 +101,20 @@ export function mountPreview(canvas, tip) {
           molecule: index,
         });
       }
-      let top = Infinity;
       let bottom = -Infinity;
-      for (const atom of placed) {
-        top = Math.min(top, atom.sy - atom.sr);
-        bottom = Math.max(bottom, atom.sy + atom.sr);
-      }
+      for (const atom of placed) bottom = Math.max(bottom, atom.sy + atom.sr);
       drawn.push({
         cx: cell.cx,
-        warnY: top - 6,
+        left: cell.left,
+        right: cell.right,
+        top: cell.top,
+        bottom: cell.bottom,
+        w: cell.w,
+        h: cell.h,
         labelY: bottom + 4,
         label: molecule.label,
-        warn: molecule.warn,
         massText: molecule.massText,
+        selected: Boolean(molecule.selected),
       });
     });
     return { atoms, bonds, cells: drawn };
@@ -189,17 +193,11 @@ export function mountPreview(canvas, tip) {
     ctx.textBaseline = "top";
     const caption = cell.massText ? `${cell.label} · ${cell.massText}` : cell.label;
     ctx.fillText(caption, cell.cx, cell.labelY);
-    if (cell.warn === "unstable" || cell.warn === "impossible") {
-      ctx.font = "bold 13px \"Iowan Old Style\", Palatino, Georgia, serif";
-      ctx.fillStyle = cell.warn === "impossible" ? "#e7b2a6" : "#f0c14a";
-      ctx.textBaseline = "bottom";
-      ctx.fillText(cell.warn === "impossible" ? "Molecule impossible" : "Molecule unstable", cell.cx, cell.warnY);
+    if (cell.selected) {
+      ctx.strokeStyle = "#e7c27a";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(cell.left + 6, cell.top + 6, Math.max(0, cell.w - 12), Math.max(0, cell.h - 12));
     }
-  }
-
-  function tick(time) {
-    frame(time);
-    requestAnimationFrame(tick);
   }
 
   function cellAt(x, y) {
@@ -208,13 +206,17 @@ export function mountPreview(canvas, tip) {
 
   canvas.addEventListener("pointerdown", (event) => {
     const rect = canvas.getBoundingClientRect();
-    dragging = true;
     dragIndex = cellAt(event.clientX - rect.left, event.clientY - rect.top);
+    dragging = dragIndex >= 0;
+    dragDistance = 0;
     lastX = event.clientX;
     lastY = event.clientY;
-    canvas.setPointerCapture(event.pointerId);
+    if (dragging) canvas.setPointerCapture(event.pointerId);
   });
   canvas.addEventListener("pointerup", () => {
+    if (dragging && dragDistance < 5 && dragIndex >= 0 && molecules[dragIndex] && onPick) {
+      onPick(molecules[dragIndex].key);
+    }
     dragging = false;
     dragIndex = -1;
   });
@@ -222,27 +224,30 @@ export function mountPreview(canvas, tip) {
     const rect = canvas.getBoundingClientRect();
     const x = event.clientX - rect.left;
     const y = event.clientY - rect.top;
-    if (dragging) {
-      const target = dragIndex >= 0 ? molecules[dragIndex] : null;
-      const list = target ? [target] : molecules;
-      for (const molecule of list) {
-        molecule.yawHold += (event.clientX - lastX) * 0.01;
-        molecule.pitchHold = Math.max(-1.1, Math.min(1.1, molecule.pitchHold + (event.clientY - lastY) * 0.01));
-      }
+    if (dragging && dragIndex >= 0 && molecules[dragIndex]) {
+      const dx = event.clientX - lastX;
+      const dy = event.clientY - lastY;
+      dragDistance += Math.abs(dx) + Math.abs(dy);
+      const molecule = molecules[dragIndex];
+      molecule.yawHold += dx * 0.01;
+      molecule.pitchHold = Math.max(-1.1, Math.min(1.1, molecule.pitchHold + dy * 0.01));
       lastX = event.clientX;
       lastY = event.clientY;
       hideTip();
+      frame();
       return;
     }
     hover = hit(x, y);
     if (hover && hover.label) showTip(hover.label, x, y);
     else if (hover && hover.name) showTip(hover.name, x, y);
     else hideTip();
+    frame();
   });
   canvas.addEventListener("pointerleave", () => {
     if (!dragging) {
       hover = null;
       hideTip();
+      frame();
     }
   });
 
@@ -289,6 +294,7 @@ export function mountPreview(canvas, tip) {
     if (refit) fitScales();
     hover = null;
     hideTip();
+    frame();
   }
 
   function fitScales() {
@@ -304,19 +310,15 @@ export function mountPreview(canvas, tip) {
 
   const observer = new ResizeObserver(() => {
     if (molecules.length) fitScales();
+    frame();
   });
   observer.observe(canvas);
-  requestAnimationFrame(tick);
+  frame();
   return { show };
 }
 
-function pose(molecule, index, time) {
-  const speed = 0.55 + (index % 4) * 0.28;
-  const sign = index % 2 === 0 ? 1 : -1;
-  return {
-    yaw: molecule.yawHold + sign * time * 0.001 * speed,
-    pitch: molecule.pitchHold + Math.sin(time * 0.001 * (0.35 + index * 0.2) + index) * 0.28,
-  };
+function pose(molecule) {
+  return { yaw: molecule.yawHold, pitch: molecule.pitchHold };
 }
 
 function spanOf(molecule) {
