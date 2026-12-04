@@ -36,23 +36,6 @@ const BONDING = Object.freeze({
 
 const IONIC_DELTA = 1.6;
 
-const TRIPLE = new Set(["el_carbex|el_carbex", "el_carbex|el_fulmin", "el_fulmin|el_fulmin"]);
-const DOUBLE = new Set([
-  "el_carbex|el_pyron",
-  "el_carbex|el_siltex",
-  "el_carbex|el_caustis",
-  "el_carbex|el_vitrin",
-  "el_fulmin|el_pyron",
-  "el_fulmin|el_caustis",
-  "el_pyron|el_pyron",
-  "el_pyron|el_siltex",
-  "el_siltex|el_siltex",
-  "el_caustis|el_caustis",
-  "el_caustis|el_pyron",
-  "el_vitrin|el_siltex",
-  "el_vitrin|el_vitrin",
-]);
-
 export function bondLabel(kind, order) {
   if (kind === "covalent" && order === 3) return "Covalent triple";
   if (kind === "covalent" && order === 2) return "Covalent double";
@@ -77,13 +60,38 @@ function bondClass(a, b) {
   return "covalent";
 }
 
+// One order for every pair. The smaller valence sets the span, and the
+// electronegativity difference pulls that span back toward a single bond.
+export function bondOrder(a, b) {
+  if (!a || !b || a.valence < 1 || b.valence < 1) return 0;
+  const span = Math.min(3, a.valence, b.valence);
+  const polarity = Math.min(1, Math.abs(a.en - b.en) / IONIC_DELTA);
+  return 1 + (span - 1) * (1 - polarity);
+}
+
+function displayedBondOrder(a, b) {
+  const order = bondOrder(a, b);
+  if (!(order > 0)) return 1;
+  return Math.max(1, Math.min(3, Math.round(order)));
+}
+
+function bondEnergy(a, b) {
+  const order = bondOrder(a, b);
+  if (!(order > 0)) return 0;
+  return 0.5 * order + Math.abs(a.en - b.en);
+}
+
+function postingScale(base, environment) {
+  const posted = environment && typeof environment === "object" ? environment : { electromagnetic: environment };
+  const em = Math.min(2.5, Math.max(0.25, Number(posted.electromagnetic) || 1));
+  const pressure = Math.max(0.01, Number(posted.pressure) || 1);
+  const pressureFactor = 1 + 0.08 * Math.log10(pressure);
+  const emFactor = 0.82 + 0.18 * em;
+  return base * pressureFactor * emFactor;
+}
+
 function maxCovalentOrder(a, b) {
-  if (a.valence === 1 || b.valence === 1) return 1;
-  const key = pairKey(a.elementId, b.elementId);
-  if (TRIPLE.has(key)) return 3;
-  if (DOUBLE.has(key)) return 2;
-  if (a.kind !== "metal" && b.kind !== "metal" && a.valence >= 3 && b.valence >= 3) return 2;
-  return 1;
+  return displayedBondOrder(a, b);
 }
 
 function gcd(a, b) {
@@ -97,28 +105,40 @@ function gcd(a, b) {
   return x || 1;
 }
 
-// The pot uses this, not the name list. Ionic pairs take the charge-balanced
-// counts. A covalent pair is equimolar when either side has one valence, and
-// otherwise the reduced valence ratio, capped so a subscript stays 1 or 2.
+// One recipe for every pair, including an element with itself and metal with
+// metal. Counts are the reduced valence ratio, or the charge ratio when the
+// electronegativity difference makes the bond ionic. Nothing here is a name.
 export function pairRecipe(idA, idB) {
   const rawA = BONDING[idA];
   const rawB = BONDING[idB];
-  if (!rawA || !rawB || idA === idB) return null;
-  if (rawA.kind === "metal" && rawB.kind === "metal") return null;
-  // Halex salts metals. A metalloid does not take the halogen; freed Halex stays Halex₂.
-  const halogen = idA === "el_halex" || idB === "el_halex";
-  if (halogen && (rawA.kind === "metalloid" || rawB.kind === "metalloid")) return null;
+  if (!rawA || !rawB) return null;
   const a = { ...rawA, elementId: idA };
   const b = { ...rawB, elementId: idB };
   const kind = bondClass(a, b);
   if (!kind) return null;
-  const order = kind === "covalent" ? maxCovalentOrder(a, b) : 1;
-  const delta = Math.abs(a.en - b.en);
-  const energy = kind === "ionic" ? 3.1 : kind === "metallic" ? 1.35 : order + delta * 0.2;
-  return { kind, order, energy, counts: pairCounts(a, b, kind) };
+  const order = bondOrder(a, b);
+  const energy = bondEnergy(a, b);
+  if (!(energy > 0)) return null;
+  const polarity = Math.min(1, Math.abs(a.en - b.en) / IONIC_DELTA);
+  // 800 stays above 500 K even at 0 bar (the pressure term floors at 0.01)
+  // and at the low end of the electromagnetic pin.
+  const ceilingBase = Math.max(800, 1800 + order * 400 - polarity * 1000);
+  return { kind, order, energy, ceilingBase, counts: pairCounts(a, b, kind) };
+}
+
+// score = energy² × (1 − T / ceiling). The ceiling is one formula: polarity
+// lowers it, and pressure and the electromagnetic pin scale it.
+export function scoreRecipe(recipe, environment) {
+  if (!recipe || !(recipe.energy > 0)) return 0;
+  const temperature = Number(environment && environment.temperature);
+  const t = Number.isFinite(temperature) ? temperature : 290;
+  const ceiling = postingScale(recipe.ceilingBase, environment);
+  if (!(ceiling > 0) || t >= ceiling) return 0;
+  return recipe.energy * recipe.energy * (1 - t / ceiling);
 }
 
 function pairCounts(a, b, kind) {
+  if (a.elementId === b.elementId) return { [a.elementId]: 2 };
   if (kind === "ionic") {
     const metal = a.kind === "metal" ? a : b;
     const other = metal === a ? b : a;
@@ -130,12 +150,10 @@ function pairCounts(a, b, kind) {
   }
   const va = Math.max(1, a.valence);
   const vb = Math.max(1, b.valence);
+  // A valence of 1 has one site, so the pair is one and one. Water is Hydrol₁Pyron₁.
   if (va === 1 || vb === 1) return { [a.elementId]: 1, [b.elementId]: 1 };
   const g = gcd(va, vb);
-  const countA = vb / g;
-  const countB = va / g;
-  if (countA > 2 || countB > 2) return { [a.elementId]: 1, [b.elementId]: 1 };
-  return { [a.elementId]: countA, [b.elementId]: countB };
+  return { [a.elementId]: vb / g, [b.elementId]: va / g };
 }
 
 function idealLength(a, b, kind, order, electromagnetic) {
@@ -156,18 +174,16 @@ function emptyModel() {
   };
 }
 
-export function cohesion(rows, electromagnetic) {
-  const em = Number.isFinite(Number(electromagnetic)) ? Number(electromagnetic) : 1;
+export function cohesion(rows, environment) {
+  const posted = environment && typeof environment === "object" ? environment : { electromagnetic: environment };
+  const em = Number.isFinite(Number(posted.electromagnetic)) ? Number(posted.electromagnetic) : 1;
   const geometry = buildGeometry(rows, em);
   let energy = 0;
-  for (const bond of geometry.bonds) {
-    const weight = bond.kind === "ionic" ? 3.1 : bond.kind === "metallic" ? 1.35 : bond.order;
-    energy += weight;
-  }
+  for (const bond of geometry.bonds) energy += bond.energy || 0;
   const count = Math.max(1, geometry.atoms.length);
   const perBond = geometry.bonds.length ? energy / geometry.bonds.length : 0;
-  const limit = geometry.bonds.length === 0 ? 4000 : 350 + perBond * 900 + (energy / count) * 500;
-  return { energy, limit, impossible: geometry.impossible };
+  const raw = geometry.bonds.length === 0 ? 4000 : 350 + perBond * 900 + (energy / count) * 500;
+  return { energy, limit: postingScale(raw, posted), impossible: geometry.impossible };
 }
 
 export function buildGeometry(rows, electromagnetic) {
@@ -346,6 +362,7 @@ function finish(atoms, bonds, impossible, reason, em) {
   for (const bond of bonds) {
     bond.length = idealLength(atoms[bond.i], atoms[bond.j], bond.kind, bond.order, em);
     bond.label = bondLabel(bond.kind, bond.order);
+    bond.energy = bondEnergy(atoms[bond.i], atoms[bond.j]);
   }
   const meanLength = bonds.length
     ? bonds.reduce((sum, bond) => sum + bond.length, 0) / bonds.length
@@ -372,6 +389,7 @@ function finish(atoms, bonds, impossible, reason, em) {
       order: bond.order,
       label: bond.label,
       length: bond.length,
+      energy: bond.energy,
     })),
     meanLength,
   };
