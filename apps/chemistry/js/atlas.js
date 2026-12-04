@@ -156,7 +156,7 @@ export const ELEMENTS = Object.freeze([
     name: "Vitrin",
     epithet: "the tile",
     family: "structural",
-    memorable: "The ceramic exists on its own. One Siltex makes Heattile. One Galvan makes the dielectric.",
+    memorable: "The ceramic exists on its own. Siltex makes Heattile. Galvan makes the dielectric.",
     job: "Crucibles, thermal tiles, viewports.",
     nativeId: "mol_vitrin_native",
     phase: "solid",
@@ -266,7 +266,7 @@ export const ELEMENTS = Object.freeze([
     name: "Galvan",
     epithet: "the jar",
     family: "conductive",
-    memorable: "The metal exists on its own. One Halex makes Galvan halide. One Vitrin makes the dielectric.",
+    memorable: "The metal exists on its own. One Halex makes Galvan halide. Vitrin makes the dielectric.",
     job: "Dielectrics, capacitor feedstock.",
     nativeId: "mol_galvan_native",
     phase: "solid",
@@ -288,7 +288,7 @@ export const ELEMENTS = Object.freeze([
     name: "Pyron",
     epithet: "the burn",
     family: "energetic",
-    memorable: "Standard state is Pyron₂. One Hydrol makes water. It also burns Carbex, Siltex, and Ferron.",
+    memorable: "Standard state is Pyron₂. Two Hydrol make water. It also burns Carbex, Siltex, and Ferron.",
     job: "Thruster feedstock, furnace fuel.",
     nativeId: "mol_pyron_native",
     phase: "liquid",
@@ -332,7 +332,7 @@ export const ELEMENTS = Object.freeze([
     name: "Fulmin",
     epithet: "the crack",
     family: "energetic",
-    memorable: "Standard state is Fulmin₂. One Siltex makes Crack dust, and that bond lets go when the pot gets hot.",
+    memorable: "Standard state is Fulmin₂. Siltex makes Crack dust.",
     job: "Explosives, fuzes.",
     nativeId: "mol_fulmin_native",
     phase: "solid",
@@ -354,7 +354,7 @@ export const ELEMENTS = Object.freeze([
     name: "Caustis",
     epithet: "the bite",
     family: "reactive",
-    memorable: "The liquid exists on its own. One Hydrol makes the etch bath, and heat breaks that bath apart.",
+    memorable: "The liquid exists on its own. Hydrol makes the etch bath, and heat breaks that bath apart.",
     job: "Leaching, cleaning, cut-through.",
     nativeId: "mol_caustis_native",
     phase: "liquid",
@@ -376,7 +376,7 @@ export const ELEMENTS = Object.freeze([
     name: "Bindor",
     epithet: "the matchmaker",
     family: "reactive",
-    memorable: "The solid exists on its own. Heat lets it take Voltis off Cell salt and free Halex. With Auric it is Tracebind.",
+    memorable: "The solid exists on its own. It takes Voltis and Halex in proportion to the bond score. With Auric it is Tracebind.",
     job: "Catalysts. Discovery bait.",
     nativeId: "mol_bindor_native",
     phase: "solid",
@@ -442,7 +442,7 @@ export const ELEMENTS = Object.freeze([
     name: "Siltex",
     epithet: "the dirt",
     family: "inert",
-    memorable: "The dirt exists on its own. Two Pyron make silica. One Vitrin makes Heattile.",
+    memorable: "The dirt exists on its own. Two Pyron make silica. Vitrin makes Heattile.",
     job: "Filler, ceramics, gangue.",
     nativeId: "mol_siltex_native",
     phase: "solid",
@@ -464,7 +464,7 @@ export const ELEMENTS = Object.freeze([
     name: "Hydrol",
     epithet: "the wet",
     family: "inert",
-    memorable: "Standard state is Hydrol₂. One Pyron makes water.",
+    memorable: "Standard state is Hydrol₂. One Pyron and two Hydrol make water.",
     job: "Coolant, wash, atmospheres.",
     nativeId: "mol_hydrol_native",
     phase: "liquid",
@@ -530,7 +530,7 @@ export const ELEMENTS = Object.freeze([
     name: "Auric",
     epithet: "the spice",
     family: "exotic",
-    memorable: "The metal exists on its own and alloys one-for-one. One Bindor makes Tracebind. Voltis takes Bindor first when both metals are present.",
+    memorable: "The metal exists on its own. Bindor makes Tracebind.",
     job: "Trace catalyst, status metal, discovery hook.",
     nativeId: "mol_auric_native",
     phase: "solid",
@@ -739,7 +739,7 @@ export const SHARED_MOLECULES = Object.freeze([
   molecule({
     id: "mol_heattile",
     name: "Heattile",
-    counts: { el_vitrin: 1, el_siltex: 1 },
+    counts: { el_vitrin: 4, el_siltex: 3 },
     phase: "solid",
     envelope: { tMin: 50, tMax: 2500, pMin: 0.01, pMax: 40 },
     density: 42,
@@ -755,13 +755,13 @@ export const SHARED_MOLECULES = Object.freeze([
     hazards: [],
     reactions: [],
     notes: [
-      "Basic ceramic. One Vitrin and one Siltex, the bond the two solids make. It stays brittle. Both exist on their own.",
+      "Four Vitrin and three Siltex, the valence pair. Both exist on their own.",
     ],
   }),
   molecule({
     id: "mol_dielectric",
     name: "Dielectric",
-    counts: { el_galvan: 1, el_vitrin: 1 },
+    counts: { el_galvan: 3, el_vitrin: 1 },
     phase: "solid",
     envelope: { tMin: 40, tMax: 900, pMin: 0.05, pMax: 60 },
     density: 42,
@@ -777,7 +777,7 @@ export const SHARED_MOLECULES = Object.freeze([
     hazards: [],
     reactions: [],
     notes: [
-      "Basic. One Galvan and one Vitrin. High electrical storage, almost no conductivity. Both exist on their own.",
+      "Three Galvan and one Vitrin, the valence pair. High electrical storage, almost no conductivity.",
     ],
   }),
   molecule({
@@ -799,13 +799,13 @@ export const SHARED_MOLECULES = Object.freeze([
     hazards: [],
     reactions: ["rxn_cellsalt"],
     notes: [
-      "One Voltis and one Halex. While the pot is cool the salt keeps the Voltis. Heat lets Bindor take that Voltis, and Halex comes free as Halex₂.",
+      "One Voltis and one Halex. Bindor takes a share of the Voltis in proportion to its score, and that share grows as the pot heats.",
     ],
   }),
   molecule({
     id: "mol_crackdust",
     name: "Crack dust",
-    counts: { el_fulmin: 1, el_siltex: 1 },
+    counts: { el_fulmin: 4, el_siltex: 3 },
     phase: "solid",
     envelope: { tMin: 180, tMax: 420, pMin: 0.2, pMax: 8 },
     density: 44,
@@ -821,13 +821,13 @@ export const SHARED_MOLECULES = Object.freeze([
     hazards: ["explosive", "shock_sensitive", "toxic"],
     reactions: [],
     notes: [
-      "One Fulmin and one Siltex. The bond is strong while it is cool and lets go when the posting gets hot, back to Fulmin₂ and Siltex.",
+      "Four Fulmin and three Siltex, the valence pair.",
     ],
   }),
   molecule({
     id: "mol_etchbath",
     name: "Etch bath",
-    counts: { el_caustis: 1, el_hydrol: 1 },
+    counts: { el_caustis: 1, el_hydrol: 6 },
     phase: "liquid",
     envelope: { tMin: 265, tMax: 470, pMin: 0.3, pMax: 8 },
     density: 18,
@@ -843,7 +843,7 @@ export const SHARED_MOLECULES = Object.freeze([
     hazards: ["corrosive", "toxic"],
     reactions: ["rxn_etch_ferron"],
     notes: [
-      "One Caustis and one Hydrol. Heat breaks it back into the acid and paired Hydrol. Nullon is the blanket, not a reactant.",
+      "One Caustis and six Hydrol, the valence pair. Nullon is the blanket, not a reactant.",
     ],
   }),
   molecule({
@@ -865,7 +865,7 @@ export const SHARED_MOLECULES = Object.freeze([
     hazards: [],
     reactions: [],
     notes: [
-      "Advanced. One Aetherine and one Cuprel. It forms only at or below 78 K. Warmer, the pot keeps the ordinary equimolar alloy, and any extra metal stays itself. Both metals exist outside that cold.",
+      "One Aetherine and one Cuprel. The name Aether wire is applied only at or below 78 K, after the amounts are fixed.",
     ],
   }),
   molecule({
@@ -887,7 +887,7 @@ export const SHARED_MOLECULES = Object.freeze([
     hazards: [],
     reactions: [],
     notes: [
-      "Basic feedstock. Two Plumbite and one Umbral. Both metals exist on their own. With Ferron, heat at or above 700 K and 50 bar makes Dense plate, and leftover Ferron stays Ferron.",
+      "Two Plumbite and one Umbral. Charging this with Ferron does not make Dense plate. Both metals exist on their own.",
     ],
   }),
   molecule({
@@ -909,14 +909,14 @@ export const SHARED_MOLECULES = Object.freeze([
     hazards: [],
     reactions: ["rxn_denseplate"],
     notes: [
-      "Advanced armour. Two Ferron, two Plumbite, one Umbral. A plain mix stays Quiet mass plus Ferron. At or above 700 K and 50 bar the plate forms, and leftover Ferron stays Ferron.",
-      "Cool the plate and it stays, at any pressure. Heat it below 50 bar and it returns to Quiet mass and Ferron. The posting is the whole step.",
+      "Two Ferron, two Plumbite, one Umbral. This charge stays the plate in the cold, and when it is hot at or above 50 bar.",
+      "At or above 700 K and below 50 bar the charge breaks into scored pairs. The same atoms charged as Quiet mass and Ferron are not the plate.",
     ],
   }),
   molecule({
     id: "mol_tracebind",
     name: "Tracebind",
-    counts: { el_bindor: 1, el_auric: 1 },
+    counts: { el_bindor: 1, el_auric: 3 },
     phase: "solid",
     envelope: { tMin: 80, tMax: 1000, pMin: 0.05, pMax: 50 },
     density: 62,
@@ -932,7 +932,7 @@ export const SHARED_MOLECULES = Object.freeze([
     hazards: [],
     reactions: [],
     notes: [
-      "Basic spice. One Bindor and one Auric. Voltis, when it is also in the pot, takes the Bindor first and this does not form.",
+      "One Bindor and three Auric, the valence pair.",
     ],
   }),
   molecule({
@@ -1018,7 +1018,7 @@ export const SHARED_MOLECULES = Object.freeze([
   molecule({
     id: "mol_water",
     name: "Water",
-    counts: { el_hydrol: 1, el_pyron: 1 },
+    counts: { el_hydrol: 2, el_pyron: 1 },
     phase: "liquid",
     envelope: { tMin: 270, tMax: 2200, pMin: 0.01, pMax: 300 },
     density: 20,
@@ -1033,7 +1033,7 @@ export const SHARED_MOLECULES = Object.freeze([
     containment: [],
     hazards: [],
     reactions: [],
-    notes: ["Basic. One Hydrol and one Pyron. A plain mix makes this rather than the two separate gases, while the bond holds. Extra of either gas stays in its standard state."],
+    notes: ["Two Hydrol and one Pyron, the valence pair. Extra of either gas stays in its own products."],
   }),
   molecule({
     id: "mol_carbex_dioxide",
@@ -1158,7 +1158,7 @@ export const SHARED_MOLECULES = Object.freeze([
   molecule({
     id: "mol_matchcell",
     name: "Match cell",
-    counts: { el_voltis: 1, el_bindor: 1 },
+    counts: { el_voltis: 3, el_bindor: 1 },
     phase: "solid",
     envelope: { tMin: 80, tMax: 1400, pMin: 0.05, pMax: 60 },
     density: 34,
@@ -1174,7 +1174,7 @@ export const SHARED_MOLECULES = Object.freeze([
     hazards: [],
     reactions: [],
     notes: [
-      "One Voltis and one Bindor. In the cold, Halex keeps the Voltis and this does not form. Under heat the Bindor bond takes Voltis off Cell salt and frees Halex.",
+      "Three Voltis and one Bindor, the valence pair. Halex and Bindor share Voltis in proportion to their scores.",
     ],
   }),
   molecule({

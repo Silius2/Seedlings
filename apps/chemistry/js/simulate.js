@@ -147,7 +147,7 @@ function identify(counts) {
 
 
 function emergeProfile(rows, environment) {
-  const facts = cohesion(rows, environment.electromagnetic);
+  const facts = cohesion(rows, environment);
   const tallyCounts = tally(rows);
   const total = Object.values(tallyCounts).reduce((sum, count) => sum + count, 0) || 1;
   const dominantId = Object.entries(tallyCounts).sort(
