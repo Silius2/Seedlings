@@ -2,6 +2,7 @@ import {
   ELEMENTS,
   ELEMENTS_BY_ID,
   FAMILIES,
+  FAMILY_ORDER,
   SHARED_MOLECULES,
   TABLE_SEATS,
   VECTOR_FIELDS,
@@ -10,7 +11,7 @@ import {
 import { buildGeometry } from "./geometry.js";
 import { mountPreview } from "./preview.js";
 import { simulate } from "./simulate.js";
-import { balanceSolution } from "./solution.js";
+import { balanceSolution, compositionOf } from "./solution.js";
 
 const P_MIN = 0.01;
 const P_MAX = 500;
@@ -18,7 +19,10 @@ const PRIVATE_KEY = "seedlings-chemistry-private";
 
 const palette = document.querySelector("#palette");
 const moleculeSearch = document.querySelector("#molecule-search");
+const moleculeFamily = document.querySelector("#molecule-family");
+const moleculeSort = document.querySelector("#molecule-sort");
 const moleculeList = document.querySelector("#molecule-list");
+let catalogSource = "all";
 const readout = document.querySelector("#readout");
 const summary = document.querySelector("#live-summary");
 const assayBody = document.querySelector("#assay-body");
@@ -180,34 +184,66 @@ function addCharge(choice) {
   renderReadout();
 }
 
+function countsOfChoice(choice) {
+  const counts = {};
+  for (const row of compositionOf(choice, [])) {
+    counts[row.elementId] = (counts[row.elementId] || 0) + row.count;
+  }
+  return counts;
+}
+
+function dominantFamily(counts) {
+  let bestId = "";
+  let bestCount = -1;
+  for (const [id, count] of Object.entries(counts)) {
+    const name = ELEMENTS_BY_ID[id]?.name || id;
+    const bestName = bestId ? ELEMENTS_BY_ID[bestId].name : "";
+    if (count > bestCount || (count === bestCount && name.localeCompare(bestName) < 0)) {
+      bestId = id;
+      bestCount = count;
+    }
+  }
+  return ELEMENTS_BY_ID[bestId]?.family || "";
+}
+
 function catalogEntries() {
-  const saved = loadPrivate().map((item) => ({
-    choice: item.choice,
-    title: item.name,
-    formula: item.formula,
-    text: `${item.name} ${item.description || ""} ${item.formula}`,
-    category: "Saved",
-  }));
-  const elements = ELEMENTS.map((element) => ({
-    choice: `native:${element.id}`,
-    title: element.name,
-    formula: element.name,
-    text: `${element.name} ${element.epithet} ${element.memorable} ${element.job}`,
-    category: FAMILIES[element.family].name,
-  }));
-  const compounds = SHARED_MOLECULES.map((molecule) => ({
-    choice: molecule.id,
-    title: molecule.name,
-    formula: formulaOfCounts(molecule.counts),
-    text: `${molecule.name} ${formulaOfCounts(molecule.counts)} ${molecule.notes.join(" ")}`,
-    category: "Compounds",
-  }));
-  return [...saved, ...compounds, ...elements];
+  const saved = loadPrivate().map((item) => {
+    const family = dominantFamily(countsOfChoice(item.choice));
+    return {
+      choice: item.choice,
+      title: item.name,
+      formula: item.formula,
+      text: `${item.name} ${item.description || ""} ${item.formula}`,
+      source: "yours",
+      family,
+      category: "Yours",
+    };
+  });
+  const shared = SHARED_MOLECULES.map((molecule) => {
+    const formula = formulaOfCounts(molecule.counts);
+    const family = dominantFamily(molecule.counts);
+    return {
+      choice: molecule.id,
+      title: molecule.name,
+      formula,
+      text: `${molecule.name} ${formula} ${molecule.notes.join(" ")}`,
+      source: "shared",
+      family,
+      category: FAMILIES[family]?.name || "Shared",
+    };
+  });
+  return [...saved, ...shared];
 }
 
 function renderCatalog() {
   const query = moleculeSearch.value.trim().toLowerCase();
-  const entries = catalogEntries().filter((entry) => !query || entry.text.toLowerCase().includes(query));
+  const family = moleculeFamily.value;
+  const sortKey = moleculeSort.value === "formula" ? "formula" : "title";
+  const entries = catalogEntries().filter((entry) => {
+    if (catalogSource !== "all" && entry.source !== catalogSource) return false;
+    if (family && entry.family !== family) return false;
+    return !query || entry.text.toLowerCase().includes(query);
+  });
   const categories = [];
   for (const entry of entries) {
     let group = categories.find((item) => item.name === entry.category);
@@ -217,9 +253,14 @@ function renderCatalog() {
     }
     group.entries.push(entry);
   }
-  const order = ["Saved", "Compounds", ...Object.values(FAMILIES).map((family) => family.name)];
+  const order = ["Yours", ...FAMILY_ORDER.map((id) => FAMILIES[id].name)];
   categories.sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name));
-  moleculeList.innerHTML = categories.map((group) => `<details ${query || group.name === "Saved" || group.name === "Compounds" ? "open" : ""}>
+  for (const group of categories) {
+    group.entries.sort((a, b) => a[sortKey].localeCompare(b[sortKey]));
+  }
+  moleculeList.innerHTML = categories.map((group) => {
+    const open = query || family || group.name === "Yours" || catalogSource === "yours";
+    return `<details ${open ? "open" : ""}>
       <summary>${esc(group.name)} <span class="hint">${group.entries.length}</span></summary>
       <ul class="catalog-items">${group.entries.map((entry) => `<li>
         <button type="button" data-choose="${esc(entry.choice)}">
@@ -227,7 +268,8 @@ function renderCatalog() {
           <span>${esc(entry.formula)}</span>
         </button>
       </li>`).join("")}</ul>
-    </details>`).join("") || `<p class="hint">Nothing matches.</p>`;
+    </details>`;
+  }).join("") || `<p class="hint">No molecules match. Save one from the assay, or clear the filters.</p>`;
 }
 
 function meter(field, label, vector, baseline) {
@@ -423,6 +465,24 @@ moleculeSearch.addEventListener("input", () => {
   renderCatalog();
 });
 
+document.querySelector("#assembly").addEventListener("click", (event) => {
+  const chip = event.target.closest("[data-source]");
+  if (!chip) return;
+  catalogSource = chip.dataset.source;
+  for (const button of chip.parentElement.querySelectorAll("[data-source]")) {
+    button.setAttribute("aria-pressed", button === chip ? "true" : "false");
+  }
+  renderCatalog();
+});
+
+moleculeFamily.addEventListener("change", () => {
+  renderCatalog();
+});
+
+moleculeSort.addEventListener("change", () => {
+  renderCatalog();
+});
+
 chargesBox.addEventListener("change", (event) => {
   const select = event.target.closest("select[data-charge]");
   if (!select) return;
@@ -537,6 +597,7 @@ bindLinear(mass, massNum, {
 });
 
 buildPalette();
+moleculeFamily.insertAdjacentHTML("beforeend", FAMILY_ORDER.map((id) => `<option value="${id}">${esc(FAMILIES[id].name)}</option>`).join(""));
 renderCatalog();
 paintCharges();
 renderReadout();

@@ -628,6 +628,31 @@ input[type="range"] {
   white-space: pre-line;
 }
 
+.filter-block {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chips button {
+  background: #1a1612;
+  border: 1px solid var(--line);
+  padding: 4px 10px;
+  cursor: pointer;
+}
+
+.chips button[aria-pressed="true"] {
+  background: var(--copper);
+  color: #24180f;
+  border-color: var(--copper);
+}
+
 .catalog {
   margin-top: 10px;
   max-height: 460px;

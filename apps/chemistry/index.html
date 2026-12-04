@@ -48,10 +48,31 @@
           <div class="panel-head">
             <h2 id="assembly-title">Molecule</h2>
           </div>
+          <p class="hint">Molecules you already know. Choose one to charge the preview. Assemble a new one by clicking the table.</p>
           <label class="field">
             <span>Search</span>
-            <input id="molecule-search" type="search" placeholder="Name or description" autocomplete="off">
+            <input id="molecule-search" type="search" placeholder="Name, formula, or description" autocomplete="off">
           </label>
+          <div class="filter-block">
+            <div class="chips" role="group" aria-label="Whose molecules">
+              <button type="button" data-source="all" aria-pressed="true">All</button>
+              <button type="button" data-source="yours" aria-pressed="false">Yours</button>
+              <button type="button" data-source="shared" aria-pressed="false">Shared</button>
+            </div>
+            <label class="field">
+              <span>Family</span>
+              <select id="molecule-family">
+                <option value="">Any family</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Sort</span>
+              <select id="molecule-sort">
+                <option value="name">Name</option>
+                <option value="formula">Formula</option>
+              </select>
+            </label>
+          </div>
           <div id="molecule-list" class="catalog"></div>
         </section>
 
