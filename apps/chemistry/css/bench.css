@@ -482,8 +482,7 @@ input[type="range"] {
   gap: 10px;
   align-items: baseline;
 }
-.meter-name { display: flex; flex-direction: column; min-width: 0; }
-.meter-top code { color: #6b4b32; }
+.meter-name { display: block; min-width: 0; }
 .meter-val {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;

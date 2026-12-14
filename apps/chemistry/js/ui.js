@@ -1,10 +1,6 @@
 import {
   ELEMENTS,
   ELEMENTS_BY_ID,
-  FAMILIES,
-  FAMILY_ORDER,
-  KIND_ORDER,
-  MOLECULE_KINDS,
   SHARED_MOLECULES,
   TABLE_SEATS,
   VECTOR_FIELDS,
@@ -21,8 +17,7 @@ const PRIVATE_KEY = "seedlings-chemistry-private";
 
 const palette = document.querySelector("#palette");
 const moleculeSearch = document.querySelector("#molecule-search");
-const moleculeFamily = document.querySelector("#molecule-family");
-const moleculeKind = document.querySelector("#molecule-kind");
+const moleculeBehaviour = document.querySelector("#molecule-behaviour");
 const moleculeSort = document.querySelector("#molecule-sort");
 const moleculeList = document.querySelector("#molecule-list");
 let catalogSource = "all";
@@ -244,45 +239,63 @@ function countsOfChoice(choice) {
   return counts;
 }
 
-function dominantFamily(counts) {
-  let bestId = "";
-  let bestCount = -1;
-  for (const [id, count] of Object.entries(counts)) {
-    const name = ELEMENTS_BY_ID[id]?.name || id;
-    const bestName = bestId ? ELEMENTS_BY_ID[bestId].name : "";
-    if (count > bestCount || (count === bestCount && name.localeCompare(bestName) < 0)) {
-      bestId = id;
-      bestCount = count;
+// Shelf headings use the posting the bench opens on, so the list matches the
+// assay you read before moving a condition.
+const SHELF = Object.freeze({
+  temperature: 290,
+  pressure: 1,
+  electromagnetic: 1,
+  massScale: 1,
+});
+
+const FIELD_LABEL = Object.fromEntries(VECTOR_FIELDS);
+
+// The heading is the strongest assay attribute. Electrical conductivity takes
+// the heading only when it is strictly stronger than every other attribute;
+// a tie keeps the earlier field in VECTOR_FIELDS.
+function leadingBehaviour(counts) {
+  const rows = Object.entries(counts)
+    .filter(([, count]) => count > 0)
+    .map(([elementId, count]) => ({ elementId, count }));
+  if (!rows.length) return "";
+  const vector = simulate(rows, SHELF).vector;
+  let best = "";
+  let bestValue = -Infinity;
+  for (const [field] of VECTOR_FIELDS) {
+    const value = Number(vector[field]);
+    if (value > bestValue) {
+      best = field;
+      bestValue = value;
+    } else if (value === bestValue && best === "electrical_conductivity") {
+      best = field;
     }
   }
-  return ELEMENTS_BY_ID[bestId]?.family || "";
+  return best;
 }
 
 function catalogEntries() {
   const saved = loadPrivate().map((item) => {
-    const family = dominantFamily(countsOfChoice(item.choice));
     return {
       choice: item.choice,
       title: item.name,
       formula: item.formula,
       text: `${item.name} ${item.description || ""} ${item.formula}`,
       source: "yours",
-      family,
+      behaviour: leadingBehaviour(countsOfChoice(item.choice)),
       category: "Yours",
     };
   });
   const shared = SHARED_MOLECULES.map((molecule) => {
     const formula = formulaOfCounts(molecule.counts);
-    const family = dominantFamily(molecule.counts);
+    const behaviour = leadingBehaviour(molecule.counts);
     return {
       choice: molecule.id,
       title: molecule.name,
       formula,
       text: `${molecule.name} ${formula} ${molecule.notes.join(" ")}`,
       source: "shared",
-      family,
-      kind: molecule.category,
-      category: MOLECULE_KINDS[molecule.category] || "Shared",
+      behaviour,
+      category: FIELD_LABEL[behaviour] || "Shared",
     };
   });
   return [...saved, ...shared];
@@ -290,13 +303,11 @@ function catalogEntries() {
 
 function renderCatalog() {
   const query = moleculeSearch.value.trim().toLowerCase();
-  const family = moleculeFamily.value;
-  const kind = moleculeKind.value;
+  const behaviour = moleculeBehaviour.value;
   const sortKey = moleculeSort.value === "formula" ? "formula" : "title";
   const entries = catalogEntries().filter((entry) => {
     if (catalogSource !== "all" && entry.source !== catalogSource) return false;
-    if (family && entry.family !== family) return false;
-    if (kind && entry.kind !== kind) return false;
+    if (behaviour && entry.behaviour !== behaviour) return false;
     return !query || entry.text.toLowerCase().includes(query);
   });
   const categories = [];
@@ -308,13 +319,13 @@ function renderCatalog() {
     }
     group.entries.push(entry);
   }
-  const order = ["Yours", ...KIND_ORDER.map((id) => MOLECULE_KINDS[id])];
+  const order = ["Yours", ...VECTOR_FIELDS.map(([, label]) => label)];
   categories.sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name));
   for (const group of categories) {
     group.entries.sort((a, b) => a[sortKey].localeCompare(b[sortKey]));
   }
   moleculeList.innerHTML = categories.map((group) => {
-    const open = query || family || kind || group.name === "Yours" || catalogSource === "yours";
+    const open = query || behaviour || group.name === "Yours" || catalogSource === "yours";
     return `<details ${open ? "open" : ""}>
       <summary>${esc(group.name)} <span class="hint">${group.entries.length}</span></summary>
       <ul class="catalog-items">${group.entries.map((entry) => `<li>
@@ -335,7 +346,7 @@ function meter(field, label, vector, baseline) {
     : "";
   return `<div class="meter">
     <div class="meter-top">
-      <span class="meter-name"><code>${field}</code><span class="gloss">${esc(label)}</span></span>
+      <span class="meter-name">${esc(label)}</span>
       <span class="meter-val" data-field="${field}">${value} · ${band(Math.min(value, 100))}${delta}</span>
     </div>
     <div class="track"><div class="fill" style="width: ${width}%"></div></div>
@@ -595,11 +606,7 @@ document.querySelector("#assembly").addEventListener("click", (event) => {
   renderCatalog();
 });
 
-moleculeFamily.addEventListener("change", () => {
-  renderCatalog();
-});
-
-moleculeKind.addEventListener("change", () => {
+moleculeBehaviour.addEventListener("change", () => {
   renderCatalog();
 });
 
@@ -755,8 +762,7 @@ document.body.addEventListener("click", (event) => {
 });
 
 buildPalette();
-moleculeFamily.insertAdjacentHTML("beforeend", FAMILY_ORDER.map((id) => `<option value="${id}">${esc(FAMILIES[id].name)}</option>`).join(""));
-moleculeKind.insertAdjacentHTML("beforeend", KIND_ORDER.map((id) => `<option value="${id}">${esc(MOLECULE_KINDS[id])}</option>`).join(""));
+moleculeBehaviour.insertAdjacentHTML("beforeend", VECTOR_FIELDS.map(([id, label]) => `<option value="${id}">${esc(label)}</option>`).join(""));
 renderCatalog();
 paintCharges();
 renderReadout();

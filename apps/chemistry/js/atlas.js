@@ -42,33 +42,6 @@ export const FAMILY_ORDER = Object.freeze([
   "exotic",
 ]);
 
-// Library headings. A kind is the shape the pot emits, not an element family.
-export const MOLECULE_KINDS = Object.freeze({
-  elemental: "Elemental",
-  ring: "Ring",
-  oxide: "Oxide",
-  nitride: "Nitride",
-  carbide: "Carbide",
-  salt: "Salt",
-  alloy: "Alloy",
-  ceramic: "Ceramic",
-  solvent: "Solvent",
-  cell: "Cell",
-});
-
-export const KIND_ORDER = Object.freeze([
-  "elemental",
-  "ring",
-  "oxide",
-  "nitride",
-  "carbide",
-  "salt",
-  "alloy",
-  "ceramic",
-  "solvent",
-  "cell",
-]);
-
 // Closed vocabulary, Q-CHEM-12. Open strings are rejected by the simulator.
 export const CONTAINMENT_ORDER = Object.freeze([
   "pressure_rated",
@@ -704,49 +677,9 @@ function seat(id, spot, period, column, gloss) {
   return Object.freeze({ id, spot, period, column, gloss, transition: column >= 3 && column <= 6 });
 }
 
-const KIND_BY_ID = Object.freeze({
-  mol_hullbond: "carbide",
-  mol_sparlight: "carbide",
-  mol_heattile: "ceramic",
-  mol_dielectric: "cell",
-  mol_cellsalt: "cell",
-  mol_crackdust: "nitride",
-  mol_etchbath: "solvent",
-  mol_aetherwire: "alloy",
-  mol_tracebind: "alloy",
-  mol_hydrol2: "elemental",
-  mol_fulmin2: "elemental",
-  mol_pyron2: "elemental",
-  mol_halex2: "elemental",
-  mol_water: "solvent",
-  mol_carbex_dioxide: "oxide",
-  mol_silica: "oxide",
-  mol_ferron_oxide: "oxide",
-  mol_galvan_halide: "salt",
-  mol_lattis_halide: "salt",
-  mol_thermis_halide: "salt",
-  mol_matchcell: "cell",
-  mol_cuprel_halide: "salt",
-  mol_argel_halide: "salt",
-  mol_ferron_halide: "salt",
-  mol_velin_oxide: "oxide",
-  mol_cromis_oxide: "oxide",
-  mol_refrax_glaze: "oxide",
-  mol_velin_halide: "salt",
-  mol_cromis_halide: "salt",
-  mol_refrax_halide: "salt",
-  mol_weightglass: "ceramic",
-  mol_darkglaze: "ceramic",
-  mol_gildsalt: "salt",
-  mol_thermis_scale: "oxide",
-  mol_bindor_nitride: "nitride",
-});
-
 function molecule(spec) {
-  const category = spec.category || KIND_BY_ID[spec.id];
   return Object.freeze({
     ...spec,
-    category,
     counts: Object.freeze({ ...spec.counts }),
     envelope: Object.freeze({ ...spec.envelope }),
     containment: Object.freeze([...spec.containment]),
@@ -1523,7 +1456,6 @@ export const SHARED_MOLECULES = Object.freeze([
   namedGraph({
     id: "mol_carbex_ring",
     name: "Carbex ring",
-    category: "ring",
     counts: { el_carbex: 6 },
     phase: "solid",
     notes: ["Six Carbex close into a ring. Carbex charged alone settles as this ring."],
@@ -1531,7 +1463,6 @@ export const SHARED_MOLECULES = Object.freeze([
   namedGraph({
     id: "mol_bindor_shell",
     name: "Bindor shell",
-    category: "oxide",
     counts: { el_bindor: 2, el_pyron: 3 },
     phase: "solid",
     notes: ["Two Bindor and three Pyron. Six bonds close both shells. The name attaches when that graph is in the pot."],
@@ -1539,7 +1470,6 @@ export const SHARED_MOLECULES = Object.freeze([
   namedGraph({
     id: "mol_shade_oxide",
     name: "Shade oxide",
-    category: "oxide",
     counts: { el_umbral: 2, el_pyron: 3 },
     phase: "solid",
     notes: ["Two Umbral and three Pyron. The valence oxide. The name attaches when that graph is in the pot."],
@@ -1547,7 +1477,6 @@ export const SHARED_MOLECULES = Object.freeze([
   namedGraph({
     id: "mol_pane_oxide",
     name: "Pane oxide",
-    category: "oxide",
     counts: { el_vitrin: 2, el_pyron: 3 },
     phase: "solid",
     notes: ["Two Vitrin and three Pyron. A glassy oxide cluster. The name attaches when that graph is in the pot."],
@@ -1555,7 +1484,6 @@ export const SHARED_MOLECULES = Object.freeze([
   namedGraph({
     id: "mol_caustic_oxide",
     name: "Caustic oxide",
-    category: "oxide",
     counts: { el_caustis: 1, el_pyron: 3 },
     phase: "gas",
     notes: ["One Caustis and three Pyron. The small molecular oxide. The name attaches when that graph is in the pot."],
@@ -1563,7 +1491,6 @@ export const SHARED_MOLECULES = Object.freeze([
   namedGraph({
     id: "mol_velin_nitride",
     name: "Velin nitride",
-    category: "nitride",
     counts: { el_velin: 3, el_fulmin: 4 },
     phase: "solid",
     notes: ["Three Velin and four Fulmin. A tetrahedral nitride. The name attaches when that graph is in the pot."],
@@ -1571,7 +1498,6 @@ export const SHARED_MOLECULES = Object.freeze([
   namedGraph({
     id: "mol_ferron_nitride",
     name: "Ferron nitride",
-    category: "nitride",
     counts: { el_ferron: 3, el_fulmin: 2 },
     phase: "solid",
     notes: ["Three Ferron and two Fulmin. The valence nitride. The name attaches when that graph is in the pot."],
@@ -1579,7 +1505,6 @@ export const SHARED_MOLECULES = Object.freeze([
   namedGraph({
     id: "mol_thermis_nitride",
     name: "Thermis nitride",
-    category: "nitride",
     counts: { el_thermis: 3, el_fulmin: 2 },
     phase: "solid",
     notes: ["Three Thermis and two Fulmin. The valence nitride. The name attaches when that graph is in the pot."],
@@ -1587,7 +1512,6 @@ export const SHARED_MOLECULES = Object.freeze([
   namedGraph({
     id: "mol_galvan_nitride",
     name: "Galvan nitride",
-    category: "nitride",
     counts: { el_galvan: 3, el_fulmin: 1 },
     phase: "solid",
     notes: ["Three Galvan and one Fulmin. The charge-balanced nitride. The name attaches when that graph is in the pot."],
@@ -1595,7 +1519,6 @@ export const SHARED_MOLECULES = Object.freeze([
   namedGraph({
     id: "mol_cromis_carbide",
     name: "Cromis carbide",
-    category: "carbide",
     counts: { el_cromis: 4, el_carbex: 3 },
     phase: "solid",
     notes: ["Four Cromis and three Carbex. A tetrahedral carbide. The name attaches when that graph is in the pot."],
@@ -1603,7 +1526,6 @@ export const SHARED_MOLECULES = Object.freeze([
   namedGraph({
     id: "mol_shade_carbide",
     name: "Shade carbide",
-    category: "carbide",
     counts: { el_umbral: 4, el_carbex: 3 },
     phase: "solid",
     notes: ["Four Umbral and three Carbex. A tetrahedral carbide. The name attaches when that graph is in the pot."],
@@ -1611,7 +1533,6 @@ export const SHARED_MOLECULES = Object.freeze([
   namedGraph({
     id: "mol_bindor_carbide",
     name: "Bindor carbide",
-    category: "carbide",
     counts: { el_bindor: 4, el_carbex: 3 },
     phase: "solid",
     notes: ["Four Bindor and three Carbex. A tetrahedral carbide. The name attaches when that graph is in the pot."],
@@ -1619,7 +1540,6 @@ export const SHARED_MOLECULES = Object.freeze([
   namedGraph({
     id: "mol_heavy_alloy",
     name: "Heavy alloy",
-    category: "alloy",
     counts: { el_plumbite: 3, el_umbral: 4 },
     phase: "solid",
     notes: ["Three Plumbite and four Umbral. The metallic valence alloy. The name attaches when that graph is in the pot."],
@@ -1649,11 +1569,6 @@ const seenCells = new Set();
 for (const item of ELEMENTS) {
   if (!familyIds.has(item.family)) {
     throw new Error(`${item.id} has a family outside the six.`);
-  }
-}
-for (const item of SHARED_MOLECULES) {
-  if (!MOLECULE_KINDS[item.category]) {
-    throw new Error(`${item.id} has no molecule kind.`);
   }
 }
 for (const place of TABLE_SEATS) {
