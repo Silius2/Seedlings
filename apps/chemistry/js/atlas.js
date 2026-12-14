@@ -816,7 +816,7 @@ export const SHARED_MOLECULES = Object.freeze([
     hazards: [],
     reactions: [],
     notes: [
-      "One Galvan and one Vitrin. High electrical storage, almost no conductivity. On a lattice at 290 K, 1 bar, and pin 1 it is a quiet tile, inside 5–900 K and 0–60 bar.",
+      "One Galvan and one Vitrin. High electrical storage, almost no conductivity. Magnetivity is 90 at pin 1, from that listed store. On a lattice at 290 K, 1 bar, and pin 1 it is a quiet tile, inside 5–900 K and 0–60 bar.",
     ],
   }),
   molecule({
@@ -838,7 +838,7 @@ export const SHARED_MOLECULES = Object.freeze([
     hazards: [],
     reactions: ["rxn_cellsalt"],
     notes: [
-      "One Voltis and one Halex. The pot names it when that salt is present. On a lattice at 290 K, 1 bar, and pin 1 it is a quiet tile, inside 5–580 K and 0–50 bar.",
+      "One Voltis and one Halex. The pot names it when that salt is present. Magnetivity is 86 at pin 1, from that listed store. On a lattice at 290 K, 1 bar, and pin 1 it is a quiet tile, inside 5–580 K and 0–50 bar.",
     ],
   }),
   molecule({
@@ -1168,7 +1168,7 @@ export const SHARED_MOLECULES = Object.freeze([
     hazards: [],
     reactions: [],
     notes: [
-      "One Voltis and one Bindor. The pot names it when that pair is present. On a lattice at 290 K, 1 bar, and pin 1 it is a quiet tile, inside 5–1400 K and 0–60 bar.",
+      "One Voltis and one Bindor. The pot names it when that pair is present. Magnetivity is 64 at pin 1, from that listed store. On a lattice at 290 K, 1 bar, and pin 1 it is a quiet tile, inside 5–1400 K and 0–60 bar.",
     ],
   }),
   molecule({

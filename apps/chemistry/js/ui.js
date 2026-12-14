@@ -3,13 +3,13 @@ import {
   ELEMENTS_BY_ID,
   SHARED_MOLECULES,
   TABLE_SEATS,
-  VECTOR_FIELDS,
 } from "./atlas.js";
 import { buildGeometry, toggleBond, withBonds } from "./geometry.js";
 import { mountPreview } from "./preview.js";
 import { simulate } from "./simulate.js";
 import { balanceSolution, knownGraphName } from "./solution.js";
 import {
+  BEHAVIOUR_FIELDS,
   assayBodyHtml,
   catalogEntries,
   catalogMarkup,
@@ -589,7 +589,7 @@ document.body.addEventListener("click", (event) => {
 });
 
 buildPalette();
-moleculeBehaviour.insertAdjacentHTML("beforeend", VECTOR_FIELDS.map(([id, label]) => `<option value="${id}">${esc(label)}</option>`).join(""));
+moleculeBehaviour.insertAdjacentHTML("beforeend", BEHAVIOUR_FIELDS.map(([id, label]) => `<option value="${id}">${esc(label)}</option>`).join(""));
 renderCatalog();
 paintCharges();
 renderReadout();

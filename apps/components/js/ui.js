@@ -1,6 +1,6 @@
-import { VECTOR_FIELDS } from "../../chemistry/js/atlas.js";
 import {
   assayFor,
+  BEHAVIOUR_FIELDS,
   catalogEntries,
   catalogMarkup,
 } from "../../chemistry/js/catalog.js";
@@ -157,6 +157,158 @@ function readConditions() {
 
 function sameConditions(a, b) {
   return a.temperature === b.temperature && a.pressure === b.pressure && a.electromagnetic === b.electromagnetic && a.massScale === b.massScale;
+}
+
+function editable() {
+  return index === 0 && !playing;
+}
+
+function viewed() {
+  return frames[index] || frames[0];
+}
+
+function normalizeTemps(world) {
+  for (const stack of Object.values(world.cells)) {
+    for (const tile of stack) tile.temperature = conditions.temperature;
+  }
+}
+
+function appliedAt(second) {
+  let value = DEFAULT_APPLIED_CURRENT;
+  for (const event of appliedEvents) {
+    if (event.second <= second) value = event.applied;
+  }
+  return value;
+}
+
+function currentApplied() {
+  const value = Number(currentNum.value);
+  return clamp(Number.isFinite(value) ? value : DEFAULT_APPLIED_CURRENT, 0, APPLIED_CURRENT_MAX);
+}
+
+function formatCurrent(value) {
+  return Number(value).toFixed(2);
+}
+
+function retimeline() {
+  playing = false;
+  playButton.textContent = "Play";
+  normalizeTemps(layout);
+  const applied = currentApplied();
+  appliedEvents = [{ second: 0, applied }];
+  stampList = [];
+  const world = cloneWorld(layout);
+  const report = assess(world, conditions, { applied });
+  frames = [{ second: 0, world, ...report, moves: [] }];
+  index = 0;
+  clearFlights();
+  syncTimeline();
+  syncConditions();
+  syncCatalog();
+  syncAssay();
+  paint();
+  persist();
+}
+
+function rememberLayout() {
+  history.push(cloneWorld(layout));
+  if (history.length > 100) history.shift();
+  syncUndo();
+}
+
+function syncUndo() {
+  undoButton.disabled = history.length === 0;
+}
+
+function undo() {
+  if (history.length === 0) {
+    note("Nothing to undo.");
+    return;
+  }
+  layout = history.pop();
+  syncUndo();
+  retimeline();
+  note("Undid the last lattice edit.");
+}
+
+function withHistory(mutate) {
+  if (pointer && pointer.remembered) {
+    mutate();
+    return;
+  }
+  rememberLayout();
+  if (pointer) pointer.remembered = true;
+  mutate();
+}
+
+function addStamp(second, kind) {
+  let stamp = stampList.find((item) => item.second === second);
+  if (!stamp) {
+    stamp = { second, kinds: [] };
+    stampList.push(stamp);
+    stampList.sort((a, b) => a.second - b.second);
+  }
+  if (!stamp.kinds.includes(kind)) stamp.kinds.push(kind);
+}
+
+function ensurePlaying() {
+  if (playing) return;
+  playing = true;
+  playButton.textContent = "Pause";
+  playStamp = 0;
+  playAccum = 0;
+  playFrame = requestAnimationFrame(playLoop);
+}
+
+function rewriteFromPlayhead(kind, { resume, reassess, applied }) {
+  const second = frames[index].second;
+  const atEnd = index >= frames.length - 1;
+  const running = playing;
+  const marked = running || frames.length > 1 || second > 0;
+  if (!atEnd) frames = frames.slice(0, index + 1);
+  stampList = stampList.filter((stamp) => stamp.second <= second);
+  if (applied === undefined) {
+    appliedEvents = appliedEvents.filter((event) => event.second <= second);
+  } else {
+    appliedEvents = appliedEvents.filter((event) => event.second < second);
+    appliedEvents.push({ second, applied });
+  }
+  if (marked) addStamp(second, kind);
+  if (reassess) {
+    const frame = frames[index];
+    const report = assess(frame.world, conditions, { applied: appliedAt(second) });
+    frame.potentials = report.potentials;
+    frame.failures = report.failures;
+    frame.unusable = report.unusable;
+    frame.supply = report.supply;
+  }
+  syncTimeline();
+  paint();
+  persist();
+  if (resume && (!atEnd || running)) ensurePlaying();
+}
+
+function commitApplied(value, { resume }) {
+  const next = clamp(value, 0, APPLIED_CURRENT_MAX);
+  const second = frames[index] ? frames[index].second : 0;
+  if (Math.abs(appliedAt(second) - next) < 1e-9) return;
+  currentNum.value = formatCurrent(next);
+  currentRange.value = String(next);
+  rewriteFromPlayhead("electricity", { resume, reassess: true, applied: next });
+}
+
+function inletLabel(kind) {
+  if (kind === "strange") return "Strange";
+  return kind[0].toUpperCase() + kind.slice(1);
+}
+
+function placeInlet(kind, cell) {
+  if (index === 0) {
+    rememberLayout();
+    setInlet(layout, kind, cell);
+  }
+  setInlet(frames[index].world, kind, cell);
+  rewriteFromPlayhead(kind, { resume: true, reassess: false });
 }
 
 const INLET_COLOR = { warp: "#b48cff", strange: "#e07070", flux: "#7dcea0" };
@@ -1337,7 +1489,7 @@ for (const item of document.querySelectorAll("[data-tool]")) {
 normalizeTemps(layout);
 const world = cloneWorld(layout);
 frames = [{ second: 0, world, ...assess(world, conditions, { applied: appliedAt(0) }), moves: [] }];
-moleculeBehaviour.insertAdjacentHTML("beforeend", VECTOR_FIELDS.map(([id, label]) => `<option value="${id}">${esc(label)}</option>`).join(""));
+moleculeBehaviour.insertAdjacentHTML("beforeend", BEHAVIOUR_FIELDS.map(([id, label]) => `<option value="${id}">${esc(label)}</option>`).join(""));
 document.querySelector("#scale-current").innerHTML = scaleHtml([0, 1, 2, 3, 4, 5].map((value) => ({
   at: (value / APPLIED_CURRENT_MAX) * 100,
   label: String(value),

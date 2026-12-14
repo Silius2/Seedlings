@@ -21,9 +21,25 @@ export const SHELF = Object.freeze({
   massScale: 1,
 });
 
-const FIELD_LABEL = Object.fromEntries(VECTOR_FIELDS);
 const SUBSCRIPT = ["₀", "₁", "₂", "₃", "₄", "₅", "₆", "₇", "₈", "₉"];
-const behaviourCache = new Map();
+const CATEGORY_AT = 50;
+
+// Magnetivity sits under electrical conductivity and electrical storage, the
+// character attributes the magnetic force is built from. Common holds a
+// molecule that stays under 50 in every behaviour.
+export const BEHAVIOUR_FIELDS = Object.freeze([
+  ["density", "Density"],
+  ["structural_strength", "Structural strength"],
+  ["heat_resistance", "Heat resistance"],
+  ["thermal_conductivity", "Thermal conductivity"],
+  ["electrical_conductivity", "Electrical conductivity"],
+  ["electrical_storage", "Electrical storage"],
+  ["magnetivity", "Magnetivity"],
+  ["chemical_reactivity", "Chemical reactivity"],
+  ["explosive_behaviour", "Explosive behaviour"],
+  ["toxicity", "Toxicity"],
+  ["common", "Common"],
+]);
 
 export function esc(value) {
   return String(value).replace(/[&<>"']/g, (char) => ({
@@ -96,33 +112,39 @@ function countsOfChoice(choice) {
   return rows ? countsOfRows(rows) : {};
 }
 
-export function leadingBehaviour(counts) {
-  const key = Object.keys(counts).sort().map((id) => `${id}=${counts[id]}`).join("&");
-  if (behaviourCache.has(key)) return behaviourCache.get(key);
-  const rows = Object.entries(counts)
-    .filter(([, count]) => count > 0)
-    .map(([elementId, count]) => ({ elementId, count }));
-  let best = "";
-  if (rows.length) {
-    const vector = simulate(rows, SHELF).vector || {};
-    let bestValue = -Infinity;
-    for (const [field] of VECTOR_FIELDS) {
-      const value = Number(vector[field]);
-      if (value > bestValue) {
-        best = field;
-        bestValue = value;
-      } else if (value === bestValue && best === "electrical_conductivity") {
-        best = field;
-      }
-    }
+function listedStorage(kind, choice) {
+  if (kind === "shared") {
+    const molecule = SHARED_MOLECULES.find((item) => item.id === choice);
+    return molecule ? molecule.electrical_storage : null;
   }
-  behaviourCache.set(key, best);
-  return best;
+  if (kind === "element") {
+    const element = ELEMENTS_BY_ID[choice.slice("native:".length)];
+    return element ? element.electrical_storage : null;
+  }
+  return null;
+}
+
+// Magnetivity is listed electrical storage times the electromagnetic pin.
+// The listed store is the character written on the molecule. The pin is the
+// posting. Conductivity and storage are the meters it sits under.
+export function magnetivityValue(storage, electromagnetic) {
+  const pin = Number.isFinite(Number(electromagnetic)) ? Number(electromagnetic) : 1;
+  const chi = Number.isFinite(Number(storage)) ? Number(storage) : 0;
+  return Math.min(100, Math.max(0, Math.round(chi * pin)));
+}
+
+function scoresFor(entry) {
+  const vector = simulate(entry.rows, SHELF).vector || {};
+  const scores = {};
+  for (const [field] of VECTOR_FIELDS) scores[field] = Number(vector[field]) || 0;
+  const listed = listedStorage(entry.kind, entry.choice);
+  const storage = listed == null ? scores.electrical_storage : listed;
+  scores.magnetivity = magnetivityValue(storage, SHELF.electromagnetic);
+  return scores;
 }
 
 function entryFromCounts({ choice, title, formula, text, source, counts, rows, kind }) {
-  const behaviour = leadingBehaviour(counts);
-  return {
+  const entry = {
     id: choice,
     choice,
     title,
@@ -131,10 +153,11 @@ function entryFromCounts({ choice, title, formula, text, source, counts, rows, k
     text,
     source,
     kind,
-    behaviour,
-    category: source === "yours" ? "Yours" : (FIELD_LABEL[behaviour] || "Shared"),
+    counts,
     rows,
   };
+  entry.scores = scoresFor(entry);
+  return entry;
 }
 
 // Saved molecules, named molecules, and elemental molecules. Both benches
@@ -182,30 +205,46 @@ export function catalogEntries() {
   return [...saved, ...named, ...elemental];
 }
 
+function memberships(entry) {
+  const found = [];
+  for (const [field, label] of BEHAVIOUR_FIELDS) {
+    if (field === "common") continue;
+    const score = entry.scores[field] || 0;
+    if (score > CATEGORY_AT) found.push({ field, label, score });
+  }
+  if (!found.length) found.push({ field: "common", label: "Common", score: 0 });
+  return found;
+}
+
 export function catalogMarkup(entries, { query = "", behaviour = "", source = "all", sort = "name", pressed = "" } = {}) {
   const needle = query.trim().toLowerCase();
   const sortKey = sort === "formula" ? "formula" : "title";
   const visible = entries.filter((entry) => {
     if (source !== "all" && entry.source !== source) return false;
-    if (behaviour && entry.behaviour !== behaviour) return false;
     return !needle || entry.text.toLowerCase().includes(needle);
   });
   const categories = [];
   for (const entry of visible) {
-    let group = categories.find((item) => item.name === entry.category);
-    if (!group) {
-      group = { name: entry.category, entries: [] };
-      categories.push(group);
+    for (const membership of memberships(entry)) {
+      if (behaviour && behaviour !== membership.field) continue;
+      let group = categories.find((item) => item.name === membership.label);
+      if (!group) {
+        group = { name: membership.label, field: membership.field, entries: [] };
+        categories.push(group);
+      }
+      group.entries.push({ ...entry, score: membership.score, field: membership.field });
     }
-    group.entries.push(entry);
   }
-  const order = ["Yours", ...VECTOR_FIELDS.map(([, label]) => label)];
+  const order = BEHAVIOUR_FIELDS.map(([, label]) => label);
   categories.sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name));
   for (const group of categories) {
-    group.entries.sort((a, b) => a[sortKey].localeCompare(b[sortKey]));
+    group.entries.sort((a, b) => {
+      if (group.field !== "common" && a.score !== b.score) return b.score - a.score;
+      return a[sortKey].localeCompare(b[sortKey]);
+    });
   }
   return categories.map((group) => {
-    const open = needle || behaviour || group.name === "Yours" || source === "yours";
+    const open = needle || behaviour;
     return `<details ${open ? "open" : ""}>
       <summary>${esc(group.name)} <span class="hint">${group.entries.length}</span></summary>
       <ul class="catalog-items">${group.entries.map((entry) => {
@@ -247,6 +286,37 @@ function notesBlock(notes) {
   return `<div class="group"><h3>Behaviour</h3><ul class="notes">${notes.map((note) => `<li>${esc(note)}</li>`).join("")}</ul></div>`;
 }
 
+function storageForResult(result) {
+  if (result.identity && result.identity.kind === "shared") {
+    const molecule = SHARED_MOLECULES.find((item) => item.id === result.identity.id);
+    if (molecule) return molecule.electrical_storage;
+  }
+  if (result.identity && result.identity.kind === "native" && result.composition[0]) {
+    const element = ELEMENTS_BY_ID[result.composition[0].elementId];
+    if (element) return element.electrical_storage;
+  }
+  return result.vector ? result.vector.electrical_storage : 0;
+}
+
+function characterBlock(result) {
+  if (!result.vector) return "";
+  const posted = magnetivityValue(storageForResult(result), result.environment.electromagnetic);
+  const baseline = magnetivityValue(storageForResult(result), 1);
+  const meters = [];
+  for (const [field, label] of VECTOR_FIELDS) {
+    meters.push(meter(field, label, result.vector, result.baseline));
+    if (field === "electrical_storage") {
+      meters.push(meter(
+        "magnetivity",
+        "Magnetivity",
+        { magnetivity: posted },
+        { magnetivity: baseline },
+      ));
+    }
+  }
+  return `<div class="group"><h3>Character</h3>${meters.join("")}</div>`;
+}
+
 // The assay body the chemistry bench posts for one molecule. Labels, character
 // meters, and behaviour notes stay this markup on both benches.
 export function assayBodyHtml(result, subject) {
@@ -268,15 +338,13 @@ export function assayBodyHtml(result, subject) {
       <p class="position">${esc(element.epithet)}. ${esc(element.memorable)}</p>
       ${posted}
       ${equilibrium}
-      <p class="flat">${esc(element.job)}</p>`;
+      <p class="flat">${esc(element.job)}</p>
+      ${characterBlock(result)}`;
   }
-  const vectorBlock = result.vector
-    ? `<div class="group"><h3>Character</h3>${VECTOR_FIELDS.map(([field, label]) => meter(field, label, result.vector, result.baseline)).join("")}</div>`
-    : "";
   return `<p class="formula">${formulaLine}</p>
     ${posted}
     ${equilibrium}
-    ${vectorBlock}
+    ${characterBlock(result)}
     ${notesBlock(result.notes)}`;
 }
 
