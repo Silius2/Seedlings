@@ -25,6 +25,13 @@ const BASELINE = Object.freeze({
   massScale: 1,
 });
 
+// Each published attribute is a fraction of a ceiling the bench does not reach.
+// Element character in the atlas is 0–100; ordinary bond graphs sit near 11
+// per atom. A perfect element and a shell twice as stable as any pair here
+// would still land short of the top of the meter.
+const ELEMENT_CEILING = 240;
+const BOND_CEILING = 36;
+
 function finite(value, fallback) {
   const number = Number(value);
   return Number.isFinite(number) ? number : fallback;
@@ -156,15 +163,21 @@ function emergeProfile(rows, environment) {
   const profile = profileFromSource(ELEMENTS_BY_ID[dominantId], [
     "Unlisted molecule. Its bonds, attributes, and shape are fixed by the elements and the posting.",
   ]);
+  const mix = {};
   for (const field of FIELD_IDS) {
     let mixed = 0;
     for (const [id, count] of Object.entries(tallyCounts)) mixed += ELEMENTS_BY_ID[id][field] * count;
-    profile[field] = mixed / total;
+    mix[field] = mixed / total;
   }
   const perAtom = facts.energy / Math.max(1, total);
-  profile.structural_strength = profile.structural_strength * 0.55 + perAtom * 22;
-  profile.heat_resistance = 28 + perAtom * 30;
-  profile.chemical_reactivity = Math.max(4, profile.chemical_reactivity * 0.5 - perAtom * 6);
+  const electromagnetic = finite(environment && environment.electromagnetic, 1);
+  const pin = 0.86 + 0.14 * clamp(electromagnetic, 0.25, 2.5);
+  const bond = (perAtom * pin) / BOND_CEILING;
+  const share = (raw) => raw / ELEMENT_CEILING;
+  for (const field of FIELD_IDS) profile[field] = 100 * share(mix[field]);
+  profile.structural_strength = 100 * (0.55 * share(mix.structural_strength) + 1.85 * bond);
+  profile.heat_resistance = 100 * (0.85 * share(mix.heat_resistance) + 1.55 * bond);
+  profile.chemical_reactivity = Math.max(0, profile.chemical_reactivity * (1 - 0.35 * (perAtom / BOND_CEILING)));
   if (facts.impossible) {
     profile.structural_strength *= 0.35;
     profile.notes.push("The primary bonds do not join every atom, so the attributes are those of the fragments.");
@@ -236,7 +249,6 @@ function publishVector(profile, environment) {
     else if (field === "electrical_conductivity") value *= 0.5 + 0.5 * electromagnetic;
     else if (field === "electrical_storage") value *= 0.65 + 0.35 * electromagnetic;
     else if (field === "chemical_reactivity") value *= 0.75 + 0.25 * electromagnetic;
-    else if (field === "structural_strength") value += (electromagnetic - 1) * 18;
     vector[field] = field === "density" ? Math.round(value) : clamp(Math.round(value), 0, 100);
   }
   return vector;
@@ -360,7 +372,13 @@ export function simulate(composition, environmentInput) {
 
   const counts = tally(rows);
   const identity = identify(counts);
-  const profile = identity.profile ? cloneProfile(identity.profile) : combine(counts, environment);
+  const emerged = combine(counts, environment);
+  const profile = identity.profile ? cloneProfile(identity.profile) : emerged;
+  if (identity.profile) {
+    for (const field of FIELD_IDS) profile[field] = emerged[field];
+    const fragment = emerged.notes.find((note) => note.startsWith("The primary bonds"));
+    if (fragment && !profile.notes.includes(fragment)) profile.notes.push(fragment);
+  }
   applyIsotope(profile, rows);
   closeEnvelope(profile);
   finishProfile(profile);
