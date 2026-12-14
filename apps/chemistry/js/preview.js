@@ -238,7 +238,7 @@ export function mountPreview(canvas, tip, onPick) {
       return;
     }
     hover = hit(x, y);
-    if (hover && hover.label) showTip(hover.label, x, y);
+    if (hover && hover.label) showTip(`${hover.label} · order ${hover.order}`, x, y);
     else if (hover && hover.name) showTip(hover.name, x, y);
     else hideTip();
     frame();

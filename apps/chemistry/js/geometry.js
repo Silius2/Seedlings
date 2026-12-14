@@ -81,13 +81,18 @@ function bondEnergy(a, b) {
   return 0.5 * order + Math.abs(a.en - b.en);
 }
 
+// One pressure factor for every ceiling and every phase threshold.
+export function pressureFactor(environment) {
+  const pressure = Number(environment && environment.pressure);
+  const p = Number.isFinite(pressure) ? Math.max(0.01, pressure) : 1;
+  return 1 + 0.08 * Math.log10(p);
+}
+
 function postingScale(base, environment) {
   const posted = environment && typeof environment === "object" ? environment : { electromagnetic: environment };
   const em = Math.min(2.5, Math.max(0.25, Number(posted.electromagnetic) || 1));
-  const pressure = Math.max(0.01, Number(posted.pressure) || 1);
-  const pressureFactor = 1 + 0.08 * Math.log10(pressure);
   const emFactor = 0.82 + 0.18 * em;
-  return base * pressureFactor * emFactor;
+  return base * pressureFactor(posted) * emFactor;
 }
 
 function maxCovalentOrder(a, b) {
@@ -127,7 +132,8 @@ export function pairRecipe(idA, idB) {
 }
 
 // score = energy² × (1 − T / ceiling). The ceiling is one formula: polarity
-// lowers it, and pressure and the electromagnetic pin scale it.
+// lowers it, and pressure and the electromagnetic pin scale it the same way
+// for every pair.
 export function scoreRecipe(recipe, environment) {
   if (!recipe || !(recipe.energy > 0)) return 0;
   const temperature = Number(environment && environment.temperature);
@@ -135,6 +141,16 @@ export function scoreRecipe(recipe, environment) {
   const ceiling = postingScale(recipe.ceilingBase, environment);
   if (!(ceiling > 0) || t >= ceiling) return 0;
   return recipe.energy * recipe.energy * (1 - t / ceiling);
+}
+
+// One constant for every reaction: K = score / T. At 0 K the ranking is the score.
+export function equilibriumConstant(recipe, environment) {
+  const score = scoreRecipe(recipe, environment);
+  if (!(score > 0)) return 0;
+  const temperature = Number(environment && environment.temperature);
+  const t = Number.isFinite(temperature) ? temperature : 290;
+  if (!(t > 0)) return score;
+  return score / t;
 }
 
 function pairCounts(a, b, kind) {

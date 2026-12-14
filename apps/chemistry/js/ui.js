@@ -41,6 +41,8 @@ const previewView = mountPreview(previewCanvas, document.querySelector("#preview
 });
 const chargesBox = document.querySelector("#charges");
 const solutionFormula = document.querySelector("#solution-formula");
+const stoichiometry = document.querySelector("#stoichiometry");
+const structureBox = document.querySelector("#structure");
 let previewKey = "";
 let charges = [];
 let assayed = null;
@@ -346,21 +348,22 @@ function renderReadout() {
     const element = ELEMENTS_BY_ID[row.elementId];
     return `${esc(element.name)}${row.count > 1 ? `<sub>${subscript(row.count)}</sub>` : ""}`;
   }).join(" · ");
+  const equilibrium = `<p class="verdict ok">${esc(subject.phase)} · score ${esc(subject.scoreText)} · K ${esc(subject.kText)}</p>`;
   if (elemental) {
     const element = ELEMENTS_BY_ID[result.composition[0].elementId];
     assayBody.innerHTML = `<p class="formula">${formulaLine}</p>
       <p class="position">${esc(element.epithet)}. ${esc(element.memorable)}</p>
       ${posted}
+      ${equilibrium}
       <p class="flat">${esc(element.job)}</p>`;
     return;
   }
-  const verdict = `<p class="verdict ok">The bonds hold at this posting.</p>`;
   const vectorBlock = result.vector
     ? `<div class="group"><h3>Character</h3>${VECTOR_FIELDS.map(([field, label]) => meter(field, label, result.vector, result.baseline)).join("")}</div>`
     : "";
   assayBody.innerHTML = `<p class="formula">${formulaLine}</p>
     ${posted}
-    ${verdict}
+    ${equilibrium}
     ${vectorBlock}
     ${notesBlock(result.notes)}`;
 }
@@ -379,6 +382,8 @@ function syncPreview(solution, environment) {
     previewRoot.dataset.solution = "";
     previewRoot.dataset.molecules = "0";
     previewCanvas.setAttribute("aria-label", "Three-dimensional molecules. Empty.");
+    stoichiometry.innerHTML = "";
+    structureBox.innerHTML = "";
     return;
   }
 
@@ -415,6 +420,61 @@ function syncPreview(solution, environment) {
   previewRoot.dataset.solution = solution.equations.join(" / ");
   previewRoot.dataset.molecules = String(models.length);
   previewCanvas.setAttribute("aria-label", `Three-dimensional molecules. ${caption}.`);
+  const chosen = models.find((model) => model.selected) || models[0];
+  structureBox.innerHTML = structureMarkup(chosen);
+  stoichiometry.innerHTML = stoichiometryMarkup(solution);
+}
+
+function structureMarkup(model) {
+  if (!model) return "";
+  if (!model.bonds.length) {
+    const names = model.atoms.map((atom) => atom.name).join(" · ");
+    return `<h3>Structure</h3><p class="hint">${esc(model.label)}. ${esc(names)}. No bond, order 0.</p>`;
+  }
+  const items = model.bonds.map((bond) => {
+    const left = model.atoms[bond.i];
+    const right = model.atoms[bond.j];
+    return `<li>${esc(left.name)} — ${esc(right.name)} <b>order ${bond.order}</b> · ${esc(bond.label)}</li>`;
+  }).join("");
+  return `<h3>Structure · ${esc(model.label)}</h3><ul>${items}</ul>`;
+}
+
+function stoichiometryMarkup(solution) {
+  if (!solution.products.length) return "";
+  const rows = [
+    ...(solution.inputs || []).map((input) => `<tr>
+      <td>${esc(input.name)}</td>
+      <td>${esc(input.phase)}</td>
+      <td class="num">${esc(input.molesText)}</td>
+      <td class="num"></td>
+      <td class="num"></td>
+      <td class="num"></td>
+    </tr>`),
+    ...solution.products.map((product) => `<tr>
+      <td>${esc(product.name)}</td>
+      <td>${esc(product.phase)}</td>
+      <td class="num"></td>
+      <td class="num">${esc(product.molesText)}</td>
+      <td class="num">${esc(product.scoreText)}</td>
+      <td class="num">${esc(product.kText)}</td>
+    </tr>`),
+  ].join("");
+  const balance = (solution.balance || []).map((row) => `<tr>
+    <td>${esc(row.name)}</td>
+    <td class="num">${esc(row.inText)}</td>
+    <td class="num">${esc(row.outText)}</td>
+    <td class="num">${esc(row.deltaText)}</td>
+  </tr>`).join("");
+  return `<table class="stoich">
+    <caption>Stoichiometry</caption>
+    <thead><tr><th>Substance</th><th>Phase</th><th>Moles in</th><th>Moles out</th><th>Score</th><th>K</th></tr></thead>
+    <tbody>${rows}</tbody>
+  </table>
+  <table class="balance">
+    <caption>Atom balance</caption>
+    <thead><tr><th>Element</th><th>In</th><th>Out</th><th>Balance</th></tr></thead>
+    <tbody>${balance}</tbody>
+  </table>`;
 }
 
 function paintCharges() {
