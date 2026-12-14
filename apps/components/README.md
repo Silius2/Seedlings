@@ -18,6 +18,6 @@ P = (σ / 100) · (0.35 + 0.65 · φ) · (S / 20)
 
 Tile roles come from the chemistry assay at the posted conditions. Conducts at electrical conductivity 40 or above, and a magnetic tile conducts too. Structural at strength 55 or above. Magnetic when storage times the electromagnetic pin is 24 or above and the tile is not structural. Flood marks for warp, strange matter, and flux are stored on cells and are not simulated. Inlets are separate from those marks: one of each kind, stored on the run, and not simulated. If any tile hits a failure condition, the whole component is unusable. A tile outside its envelope is drawn with a thick red outline.
 
-The molecule list is the chemistry bench’s window: collapsible family tabs, search, and the molecules saved there. Open chemistry bench keeps this lattice where it is. That bench then shows Back to component design at the top. Blueprints keep a selection in folders, and a copy can be previewed on hover, placed with the left button, and dropped with the right button.
+The molecule list is the chemistry bench’s window: headings are the strongest assay attribute, search, and the molecules saved there. Each assay attribute has one label. Open chemistry bench keeps this lattice where it is. That bench then shows Back to component design at the top. Blueprints keep a selection in folders, and a copy can be previewed on hover, placed with the left button, and dropped with the right button.
 
 `node --test apps/components/js/world.test.js` from the repository root checks one tick of movement.

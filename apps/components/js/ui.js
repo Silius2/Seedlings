@@ -1,14 +1,13 @@
 import {
   ELEMENTS,
   ELEMENTS_BY_ID,
-  FAMILIES,
-  FAMILY_ORDER,
   SHARED_MOLECULES,
   VECTOR_FIELDS,
   band,
 } from "../../chemistry/js/atlas.js";
 import { buildGeometry } from "../../chemistry/js/geometry.js";
 import { mountPreview } from "../../chemistry/js/preview.js";
+import { simulate } from "../../chemistry/js/simulate.js";
 import {
   MAGNETIC_FORCE_FORMULA,
   NEIGHBOUR_PRESSURE_FORMULA,
@@ -62,7 +61,7 @@ const overlay = document.querySelector("#chemistry-overlay");
 const chemistryFrame = document.querySelector("#chemistry-frame");
 const moleculeList = document.querySelector("#molecule-list");
 const moleculeSearch = document.querySelector("#molecule-search");
-const moleculeFamily = document.querySelector("#molecule-family");
+const moleculeBehaviour = document.querySelector("#molecule-behaviour");
 const moleculeSort = document.querySelector("#molecule-sort");
 const undoButton = document.querySelector("#undo");
 const currentRange = document.querySelector("#current");
@@ -188,18 +187,37 @@ function loadPrivate() {
   }
 }
 
-function dominantFamily(counts) {
-  let bestId = "";
-  let bestCount = -1;
-  for (const [id, count] of Object.entries(counts)) {
-    const name = ELEMENTS_BY_ID[id]?.name || id;
-    const bestName = bestId ? ELEMENTS_BY_ID[bestId].name : "";
-    if (count > bestCount || (count === bestCount && name.localeCompare(bestName) < 0)) {
-      bestId = id;
-      bestCount = count;
+// Shelf headings use the posting the chemistry bench opens on, so the list
+// matches that assay before a condition moves.
+const SHELF = Object.freeze({
+  temperature: 290,
+  pressure: 1,
+  electromagnetic: 1,
+  massScale: 1,
+});
+
+const FIELD_LABEL = Object.fromEntries(VECTOR_FIELDS);
+
+// The heading is the strongest assay attribute. Electrical conductivity takes
+// the heading only when it is strictly stronger than every other attribute.
+function leadingBehaviour(counts) {
+  const rows = Object.entries(counts)
+    .filter(([, count]) => count > 0)
+    .map(([elementId, count]) => ({ elementId, count, isotope: "common" }));
+  if (!rows.length) return "";
+  const vector = simulate(rows, SHELF).vector || {};
+  let best = "";
+  let bestValue = -Infinity;
+  for (const [field] of VECTOR_FIELDS) {
+    const value = Number(vector[field]);
+    if (value > bestValue) {
+      best = field;
+      bestValue = value;
+    } else if (value === bestValue && best === "electrical_conductivity") {
+      best = field;
     }
   }
-  return ELEMENTS_BY_ID[bestId]?.family || "";
+  return best;
 }
 
 function catalog() {
@@ -208,7 +226,6 @@ function catalog() {
     if (!rows) return null;
     const counts = {};
     for (const row of rows) counts[row.elementId] = (counts[row.elementId] || 0) + row.count;
-    const family = dominantFamily(counts);
     return {
       id: `yours:${item.name}:${item.choice}`,
       choice: item.choice,
@@ -217,7 +234,7 @@ function catalog() {
       note: item.description || "",
       kind: "yours",
       source: "yours",
-      family,
+      behaviour: leadingBehaviour(counts),
       category: "Yours",
       text: `${item.name} ${item.description || ""} ${item.formula || ""}`,
       rows,
@@ -225,7 +242,7 @@ function catalog() {
   }).filter(Boolean);
   const shared = SHARED_MOLECULES.map((molecule) => {
     const formula = formulaOfCounts(molecule.counts);
-    const family = dominantFamily(molecule.counts);
+    const behaviour = leadingBehaviour(molecule.counts);
     return {
       id: molecule.id,
       choice: molecule.id,
@@ -234,25 +251,28 @@ function catalog() {
       note: molecule.notes[0] || "",
       kind: "shared",
       source: "shared",
-      family,
-      category: FAMILIES[family]?.name || "Shared",
+      behaviour,
+      category: FIELD_LABEL[behaviour] || "Shared",
       text: `${molecule.name} ${formula} ${molecule.notes.join(" ")}`,
       rows: rowsFromCounts(molecule.counts),
     };
   });
-  const elemental = ELEMENTS.map((element) => ({
-    id: `native:${element.id}`,
-    choice: `native:${element.id}`,
-    name: element.name,
-    formula: element.name,
-    note: element.memorable,
-    kind: "element",
-    source: "element",
-    family: element.family,
-    category: FAMILIES[element.family]?.name || "Elemental",
-    text: `${element.name} ${element.epithet} ${element.memorable}`,
-    rows: rowsFromChoice(`native:${element.id}`),
-  }));
+  const elemental = ELEMENTS.map((element) => {
+    const behaviour = leadingBehaviour({ [element.id]: 1 });
+    return {
+      id: `native:${element.id}`,
+      choice: `native:${element.id}`,
+      name: element.name,
+      formula: element.name,
+      note: element.memorable,
+      kind: "element",
+      source: "element",
+      behaviour,
+      category: FIELD_LABEL[behaviour] || "Elemental",
+      text: `${element.name} ${element.epithet} ${element.memorable}`,
+      rows: rowsFromChoice(`native:${element.id}`),
+    };
+  });
   return [...saved, ...shared, ...elemental];
 }
 
@@ -421,12 +441,12 @@ function syncCatalog() {
   const seen = [...moleculeList.querySelectorAll("details")];
   if (seen.length) openTabs = new Map(seen.map((details) => [details.dataset.group, details.open]));
   const query = catalogQuery.trim().toLowerCase();
-  const family = moleculeFamily.value;
+  const behaviour = moleculeBehaviour.value;
   const sortKey = moleculeSort.value === "formula" ? "formula" : "name";
   const entries = catalog().filter((entry) => {
     if (catalogSource === "yours" && entry.source !== "yours") return false;
     if (catalogSource === "shared" && entry.source !== "shared") return false;
-    if (family && entry.family !== family) return false;
+    if (behaviour && entry.behaviour !== behaviour) return false;
     return !query || entry.text.toLowerCase().includes(query);
   });
   const categories = [];
@@ -438,14 +458,14 @@ function syncCatalog() {
     }
     group.entries.push(entry);
   }
-  const order = ["Yours", ...FAMILY_ORDER.map((id) => FAMILIES[id].name)];
+  const order = ["Yours", ...VECTOR_FIELDS.map(([, label]) => label)];
   categories.sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name));
   for (const group of categories) {
     group.entries.sort((a, b) => a[sortKey].localeCompare(b[sortKey]));
   }
   moleculeList.innerHTML = categories.map((group) => {
     const remembered = openTabs ? openTabs.get(group.name) : undefined;
-    const open = query || family || remembered === true || (remembered === undefined && (group.name === "Yours" || catalogSource === "yours"));
+    const open = query || behaviour || remembered === true || (remembered === undefined && (group.name === "Yours" || catalogSource === "yours"));
     return `<details data-group="${esc(group.name)}" ${open ? "open" : ""}>
       <summary>${esc(group.name)} <span class="hint">${group.entries.length}</span></summary>
       <ul class="catalog-items">${group.entries.map((entry) => {
@@ -460,12 +480,16 @@ function syncCatalog() {
   moleculeList.scrollTop = scroll;
 }
 
-function meter(field, label, value) {
+function meter(field, label, vector, baseline) {
+  const value = vector[field] ?? 0;
   const width = clamp(value, 0, 100);
+  const delta = baseline && baseline[field] !== value
+    ? ` <span class="delta">baseline ${baseline[field]}</span>`
+    : "";
   return `<div class="meter">
     <div class="meter-top">
-      <span class="meter-name"><code>${field}</code><span class="gloss">${esc(label)}</span></span>
-      <span class="meter-val">${value} · ${band(Math.min(value, 100))}</span>
+      <span class="meter-name">${esc(label)}</span>
+      <span class="meter-val" data-field="${field}">${value} · ${band(Math.min(value, 100))}${delta}</span>
     </div>
     <div class="track"><div class="fill" style="width: ${width}%"></div></div>
   </div>`;
@@ -502,7 +526,7 @@ function syncAssay() {
     : (brush.note || "");
   assayBody.innerHTML = `<p class="flat">${esc(roleText(trait))}. Envelope ${env.tMin}–${env.tMax} K, ${formatBar(env.pMin)}–${formatBar(env.pMax)} bar.</p>
     <p class="flat">${esc(note)}</p>
-    <div class="group"><h3>Character</h3>${VECTOR_FIELDS.map(([field, label]) => meter(field, label, trait.vector[field] ?? 0)).join("")}</div>`;
+    <div class="group"><h3>Character</h3>${VECTOR_FIELDS.map(([field, label]) => meter(field, label, trait.vector, trait.result && trait.result.baseline)).join("")}</div>`;
 }
 
 function scaleHtml(ticks) {
@@ -1139,7 +1163,7 @@ document.querySelector("#chemistry-title").closest("section").addEventListener("
   syncCatalog();
 });
 
-moleculeFamily.addEventListener("change", () => syncCatalog());
+moleculeBehaviour.addEventListener("change", () => syncCatalog());
 moleculeSort.addEventListener("change", () => syncCatalog());
 
 moleculeList.addEventListener("click", (event) => {
@@ -1568,7 +1592,7 @@ for (const item of document.querySelectorAll("[data-tool]")) {
 normalizeTemps(layout);
 const world = cloneWorld(layout);
 frames = [{ second: 0, world, ...assess(world, conditions, { applied: appliedAt(0) }) }];
-moleculeFamily.insertAdjacentHTML("beforeend", FAMILY_ORDER.map((id) => `<option value="${id}">${esc(FAMILIES[id].name)}</option>`).join(""));
+moleculeBehaviour.insertAdjacentHTML("beforeend", VECTOR_FIELDS.map(([id, label]) => `<option value="${id}">${esc(label)}</option>`).join(""));
 document.querySelector("#scale-current").innerHTML = scaleHtml([0, 1, 2, 3, 4, 5].map((value) => ({
   at: (value / APPLIED_CURRENT_MAX) * 100,
   label: String(value),
