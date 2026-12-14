@@ -12,7 +12,7 @@
       <header class="top">
         <p class="eyebrow">Seedlings · Chemistry</p>
         <h1>Bench</h1>
-        <p class="lede">Click an element to charge the preview. Known molecules stay a search beside it. Post the conditions, then read the structure, the stoichiometry, and the assay of the molecule you select.</p>
+        <p class="lede">Click an element to charge the preview. The bench draws the bond graph: click a bond to remove it, or two atoms to add one. Known molecules stay a search, and a name appears only after the bonds exist. Windows fold shut. The periodic table starts folded.</p>
       </header>
 
       <main class="bench">
@@ -23,6 +23,7 @@
             <div class="title-row">
               <h2 id="preview-title">Chemical preview</h2>
               <button type="button" id="reset-preview" class="reset">Reset</button>
+              <button type="button" class="fold" data-fold="preview" aria-expanded="true" aria-controls="preview">Hide</button>
             </div>
             <p id="preview-shape" class="hint">Click an element to add it.</p>
           </div>
@@ -46,12 +47,13 @@
             </ul>
             <p id="preview-length" class="hint" hidden></p>
           </div>
-            <p class="hint">Hold and drag a molecule to turn that one. Click it to assay it. Hover a bond to read its order. The view fits when a molecule is added or removed. Bond length follows the electromagnetic pin.</p>
+            <p class="hint">Hold and drag a molecule to turn it. Click a bond to remove it. Click two atoms to add one. Hover a bond to read its order and occupancy. The view fits when a molecule is added or removed.</p>
         </section>
 
         <section id="assembly" class="panel" aria-labelledby="assembly-title">
-          <div class="panel-head">
+          <div class="panel-head title-row">
             <h2 id="assembly-title">Molecule</h2>
+            <button type="button" class="fold" data-fold="assembly" aria-expanded="true" aria-controls="assembly">Hide</button>
           </div>
           <p class="hint">Molecules you already know. Choose one to charge the preview. Assemble a new one by clicking the table.</p>
           <label class="field">
@@ -86,6 +88,7 @@
             <div class="title-row">
               <h2 id="environment-title">Conditions</h2>
               <button type="button" id="reset-environment" class="reset">Reset</button>
+              <button type="button" class="fold" data-fold="environment" aria-expanded="true" aria-controls="environment">Hide</button>
             </div>
           </div>
 
@@ -98,7 +101,7 @@
               </span>
             </div>
             <input id="temperature" type="range" min="0" max="2400" step="1" value="290" aria-label="Temperature slider">
-            <p class="hint">The equilibrium constant is the bond score divided by this temperature. Every reaction uses that same quotient.</p>
+            <p class="hint">Occupancy of a bond follows exp(−E/T). Heat lowers it for every bond the same way. There is no cutoff.</p>
           </div>
 
           <div class="control">
@@ -110,7 +113,7 @@
               </span>
             </div>
             <input id="pressure" type="range" min="0" max="1000" step="1" value="500" aria-label="Pressure slider">
-            <p class="hint">One pressure factor shifts every bond ceiling and every phase threshold.</p>
+            <p class="hint">Shifts the phase threshold of every substance by the same pressure factor.</p>
           </div>
 
           <div class="control">
@@ -122,7 +125,7 @@
               </span>
             </div>
             <input id="electromagnetic" type="range" min="25" max="250" step="1" value="100" aria-label="Electromagnetic interaction slider">
-            <p class="hint">Scales every ceiling the same way, and sets the bond lengths in the structure.</p>
+            <p class="hint">Multiplies every bond energy, so a stronger pin holds the same bond at a higher temperature. It also shortens the bonds in the drawing.</p>
           </div>
 
           <div class="control">
@@ -144,7 +147,10 @@
         </section>
 
         <section id="readout" class="panel slip" aria-labelledby="readout-title">
-          <h2 id="readout-title">Assay</h2>
+          <div class="panel-head title-row">
+            <h2 id="readout-title">Assay</h2>
+            <button type="button" class="fold" data-fold="readout" aria-expanded="true" aria-controls="readout">Hide</button>
+          </div>
           <p id="live-summary" class="summary" aria-live="polite">Select a molecule to post an assay.</p>
           <div id="assay-body"></div>
           <form id="save-molecule" class="save-molecule">

@@ -8,10 +8,10 @@ import {
   VECTOR_FIELDS,
   band,
 } from "./atlas.js";
-import { buildGeometry } from "./geometry.js";
+import { buildGeometry, toggleBond, withBonds } from "./geometry.js";
 import { mountPreview } from "./preview.js";
 import { simulate } from "./simulate.js";
-import { balanceSolution, compositionOf } from "./solution.js";
+import { balanceSolution, compositionOf, knownGraphName } from "./solution.js";
 
 const P_MIN = 0.01;
 const P_MAX = 500;
@@ -35,8 +35,31 @@ const previewShape = document.querySelector("#preview-shape");
 const previewLength = document.querySelector("#preview-length");
 const previewCanvas = document.querySelector("#preview-canvas");
 let assayKey = "";
-const previewView = mountPreview(previewCanvas, document.querySelector("#preview-tip"), (key) => {
-  assayKey = key;
+const graphEdits = new Map();
+let arm = null;
+const previewView = mountPreview(previewCanvas, document.querySelector("#preview-tip"), (event) => {
+  const key = event && event.key ? event.key : event;
+  assayKey = key || "";
+  const environment = readEnvironment();
+  const solution = balanceSolution(charges, [], environment);
+  const product = solution.products.find((item) => item.key === key);
+  if (product && event && event.action === "remove") {
+    const geometry = geometryFor(product, environment);
+    const next = toggleBond(geometry, event.i, event.j, environment);
+    graphEdits.set(key, next.bonds.map((bond) => ({ i: bond.i, j: bond.j, order: bond.order })));
+    arm = null;
+  } else if (product && event && event.action === "atom") {
+    if (arm && arm.key === key && arm.index !== event.index) {
+      const geometry = geometryFor(product, environment);
+      const next = toggleBond(geometry, arm.index, event.index, environment);
+      graphEdits.set(key, next.bonds.map((bond) => ({ i: bond.i, j: bond.j, order: bond.order })));
+      arm = null;
+    } else if (arm && arm.key === key && arm.index === event.index) {
+      arm = null;
+    } else {
+      arm = { key, index: event.index };
+    }
+  }
   renderReadout();
 });
 const chargesBox = document.querySelector("#charges");
@@ -119,7 +142,12 @@ function buildPalette() {
     </button>`;
   }).join("");
 
-  palette.innerHTML = `<h2 id="palette-title">Periodic table</h2>
+  palette.classList.add("collapsed");
+  palette.innerHTML = `<div class="panel-head title-row">
+      <h2 id="palette-title">Periodic table</h2>
+      <button type="button" class="fold" data-fold="palette" aria-expanded="false" aria-controls="palette-body">Show</button>
+    </div>
+    <div id="palette-body">
     <p class="table-note">The second shell holds six electrons, so a full row is six wide: two on the left, four on the right. The first row keeps only the two ends. The last row fills the gap with four transition metals.</p>
     <div class="ptable-scroll">
       <div class="ptable" role="group" aria-label="Periodic table">
@@ -127,7 +155,26 @@ function buildPalette() {
         ${cells}
       </div>
     </div>
-    <p class="xt">Colour is the family, not the column. Strange matter (<code>xt_strange</code>) is extra-table. It is not an element and cannot be added to a molecule. The only mixture is <code>mix_strange_pure</code>, and this bench does not mix it.</p>`;
+    <p class="xt">Colour is the family, not the column. Strange matter (<code>xt_strange</code>) is extra-table. It is not an element and cannot be added to a molecule. The only mixture is <code>mix_strange_pure</code>, and this bench does not mix it.</p>
+    </div>`;
+}
+
+function geometryFor(product, environment) {
+  const built = buildGeometry(product.rows, environment);
+  const specs = graphEdits.get(product.key);
+  if (!specs) return built;
+  return withBonds(built, specs, environment);
+}
+
+function drawnName(product, geometry) {
+  if (!graphEdits.has(product.key)) return product.name;
+  return knownGraphName(geometry) || formulaOfCounts(product.counts || countMap(product.rows));
+}
+
+function countMap(rows) {
+  const counts = {};
+  for (const row of rows || []) counts[row.elementId] = (counts[row.elementId] || 0) + row.count;
+  return counts;
 }
 
 function paintSelection() {
@@ -307,8 +354,14 @@ function renderReadout() {
     return;
   }
 
+  const liveKeys = new Set(solution.products.map((product) => product.key));
+  for (const key of graphEdits.keys()) {
+    if (!liveKeys.has(key)) graphEdits.delete(key);
+  }
+  if (arm && !liveKeys.has(arm.key)) arm = null;
   syncPreview(solution, environment);
-  const name = subject ? subject.name : "";
+  const drawn = subject ? geometryFor(subject, environment) : null;
+  const name = subject ? drawnName(subject, drawn) : "";
   assayed = subject ? { name, rows: subject.rows, key: subject.key } : null;
   if (document.activeElement !== saveName && saveName.dataset.for !== assayKey) {
     saveName.value = name;
@@ -348,7 +401,7 @@ function renderReadout() {
     const element = ELEMENTS_BY_ID[row.elementId];
     return `${esc(element.name)}${row.count > 1 ? `<sub>${subscript(row.count)}</sub>` : ""}`;
   }).join(" · ");
-  const equilibrium = `<p class="verdict ok">${esc(subject.phase)} · score ${esc(subject.scoreText)} · K ${esc(subject.kText)}</p>`;
+  const equilibrium = `<p class="verdict ok">${esc(subject.phase)} · E ${esc(subject.energyText)} · occupancy ${esc(subject.occupancyText)}</p>`;
   if (elemental) {
     const element = ELEMENTS_BY_ID[result.composition[0].elementId];
     assayBody.innerHTML = `<p class="formula">${formulaLine}</p>
@@ -388,16 +441,18 @@ function syncPreview(solution, environment) {
   }
 
   const models = solution.products.map((product) => {
-    const geometry = buildGeometry(product.rows, environment.electromagnetic);
+    const geometry = geometryFor(product, environment);
     return {
       key: product.key,
       atoms: geometry.atoms,
       bonds: geometry.bonds,
-      label: product.name,
+      lattice: geometry.lattice,
+      label: drawnName(product, geometry),
       massText: product.massText,
       shape: geometry.shape,
       meanLength: geometry.meanLength,
       selected: product.key === assayKey,
+      armedIndex: arm && arm.key === product.key ? arm.index : -1,
     };
   });
   const key = models.map((model) => model.key).join("||");
@@ -434,9 +489,11 @@ function structureMarkup(model) {
   const items = model.bonds.map((bond) => {
     const left = model.atoms[bond.i];
     const right = model.atoms[bond.j];
-    return `<li>${esc(left.name)} — ${esc(right.name)} <b>order ${bond.order}</b> · ${esc(bond.label)}</li>`;
+    const occupancy = Number.isFinite(bond.occupancy) ? ` · occupancy ${bond.occupancy.toFixed(2)}` : "";
+    return `<li>${esc(left.name)} — ${esc(right.name)} <b>order ${bond.order}</b> · ${esc(bond.label)}${occupancy}</li>`;
   }).join("");
-  return `<h3>Structure · ${esc(model.label)}</h3><ul>${items}</ul>`;
+  const lattice = model.lattice ? `<p class="hint">Ionic metal–halogen edges repeat as a lattice of this formula unit.</p>` : "";
+  return `<h3>Structure · ${esc(model.label)}</h3>${lattice}<ul>${items}</ul>`;
 }
 
 function stoichiometryMarkup(solution) {
@@ -455,8 +512,8 @@ function stoichiometryMarkup(solution) {
       <td>${esc(product.phase)}</td>
       <td class="num"></td>
       <td class="num">${esc(product.molesText)}</td>
-      <td class="num">${esc(product.scoreText)}</td>
-      <td class="num">${esc(product.kText)}</td>
+      <td class="num">${esc(product.energyText)}</td>
+      <td class="num">${esc(product.occupancyText)}</td>
     </tr>`),
   ].join("");
   const balance = (solution.balance || []).map((row) => `<tr>
@@ -467,7 +524,7 @@ function stoichiometryMarkup(solution) {
   </tr>`).join("");
   return `<table class="stoich">
     <caption>Stoichiometry</caption>
-    <thead><tr><th>Substance</th><th>Phase</th><th>Moles in</th><th>Moles out</th><th>Score</th><th>K</th></tr></thead>
+    <thead><tr><th>Substance</th><th>Phase</th><th>Moles in</th><th>Moles out</th><th>E</th><th>Occupancy</th></tr></thead>
     <tbody>${rows}</tbody>
   </table>
   <table class="balance">
@@ -559,6 +616,8 @@ document.querySelector("#reset-preview").addEventListener("click", () => {
   charges = [];
   assayKey = "";
   assayed = null;
+  graphEdits.clear();
+  arm = null;
   paintCharges();
   paintSelection();
   renderReadout();
@@ -672,6 +731,17 @@ bindLinear(mass, massNum, {
   fromSlider: (value) => (Number(value) / 100).toFixed(2),
   toSlider: (value) => String(Math.round(clamp(value, 0.5, 2) * 100)),
   show: (value) => value.toFixed(2),
+});
+
+document.body.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-fold]");
+  if (!button) return;
+  const panel = document.getElementById(button.dataset.fold);
+  if (!panel) return;
+  const collapsed = !panel.classList.contains("collapsed");
+  panel.classList.toggle("collapsed", collapsed);
+  button.setAttribute("aria-expanded", collapsed ? "false" : "true");
+  button.textContent = collapsed ? "Show" : "Hide";
 });
 
 buildPalette();

@@ -81,7 +81,114 @@ function bondEnergy(a, b) {
   return 0.5 * order + Math.abs(a.en - b.en);
 }
 
-// One pressure factor for every ceiling and every phase threshold.
+const SHELL_DRIVE = 8;
+const ENERGY_SCALE = 480;
+
+function readPosting(environment) {
+  const posted = environment && typeof environment === "object" ? environment : { electromagnetic: environment };
+  const em = Math.min(2.5, Math.max(0.25, Number(posted.electromagnetic) || 1));
+  const temperature = Number(posted.temperature);
+  const t = Number.isFinite(temperature) ? temperature : 290;
+  return { posted, em, t: t > 0 ? t : 0 };
+}
+
+// State energy is negative when the bond is stable. The pin multiplies it.
+// Occupancy is the van't Hoff weight against the unbound state, 1 / (1 + exp(E/T)).
+export function occupancyOf(stateEnergy, environment) {
+  const { em, t } = readPosting(environment);
+  const energy = stateEnergy * em;
+  if (!(t > 0)) return energy < 0 ? 1 : 0;
+  const factor = Math.exp(energy / t);
+  return 1 / (1 + factor);
+}
+
+// Atoms link while valence remains. The lowest energy edge goes in first.
+// A new edge that still extends a chain or a ring beats raising the order.
+// Closing a shell with a different kind of atom is a strong drive.
+function linkBonds(atoms) {
+  const bonds = [];
+  const used = atoms.map(() => 0);
+  const between = new Map();
+  const parent = atoms.map((_, index) => index);
+  const find = (index) => {
+    let cursor = index;
+    while (parent[cursor] !== cursor) {
+      parent[cursor] = parent[parent[cursor]];
+      cursor = parent[cursor];
+    }
+    return cursor;
+  };
+  let lattice = false;
+  while (true) {
+    let best = null;
+    for (let i = 0; i < atoms.length; i += 1) {
+      for (let j = i + 1; j < atoms.length; j += 1) {
+        const room = Math.min(atoms[i].valence - used[i], atoms[j].valence - used[j]);
+        if (room < 1) continue;
+        const key = pairKey(i, j);
+        const current = between.get(key);
+        const nextOrder = current ? current.order + 1 : 1;
+        if (nextOrder > 3) continue;
+        const kind = bondClass(atoms[i], atoms[j]);
+        if (!kind) continue;
+        let mag = 0.5;
+        if (nextOrder === 1) mag += Math.abs(atoms[i].en - atoms[j].en);
+        if (nextOrder === 1 && (used[i] < 2 || used[j] < 2)) mag += 0.4;
+        if (nextOrder === 1 && find(i) !== find(j)) mag += 0.6;
+        mag -= 0.08 * (used[i] + used[j]);
+        const closes = (atoms[i].valence > 0 && used[i] + 1 === atoms[i].valence)
+          || (atoms[j].valence > 0 && used[j] + 1 === atoms[j].valence);
+        if (closes && atoms[i].kind !== atoms[j].kind) mag += SHELL_DRIVE;
+        const energy = -mag;
+        const existing = nextOrder > 1 ? 1 : 0;
+        if (!best
+          || energy < best.energy - 1e-12
+          || (Math.abs(energy - best.energy) <= 1e-12 && (existing > best.existing
+            || (existing === best.existing && (i < best.i || (i === best.i && j < best.j)))))) {
+          best = { i, j, key, nextOrder, kind, mag, energy, existing };
+        }
+      }
+    }
+    if (!best) break;
+    used[best.i] += 1;
+    used[best.j] += 1;
+    const rootA = find(best.i);
+    const rootB = find(best.j);
+    if (rootA !== rootB) parent[rootB] = rootA;
+    const current = between.get(best.key);
+    if (current) {
+      current.order = best.nextOrder;
+      current.stabilization += best.mag;
+    } else {
+      const bond = {
+        i: best.i,
+        j: best.j,
+        kind: best.kind,
+        order: 1,
+        stabilization: best.mag,
+      };
+      bonds.push(bond);
+      between.set(best.key, bond);
+    }
+    if (best.kind === "ionic" && (atoms[best.i].elementId === "el_halex" || atoms[best.j].elementId === "el_halex")) {
+      lattice = true;
+    }
+  }
+  return { bonds, lattice };
+}
+
+export function graphSignature(geometry) {
+  if (!geometry || !geometry.bonds || geometry.bonds.length === 0) return "";
+  const atoms = geometry.atoms.map((atom) => atom.elementId).join(",");
+  const bonds = geometry.bonds.map((bond) => {
+    const left = Math.min(bond.i, bond.j);
+    const right = Math.max(bond.i, bond.j);
+    return `${left}.${right}.${bond.order}`;
+  }).sort();
+  return `${atoms}|${bonds.join(",")}`;
+}
+
+// One pressure factor for every phase threshold.
 export function pressureFactor(environment) {
   const pressure = Number(environment && environment.pressure);
   const p = Number.isFinite(pressure) ? Math.max(0.01, pressure) : 1;
@@ -127,30 +234,22 @@ export function pairRecipe(idA, idB) {
   const polarity = Math.min(1, Math.abs(a.en - b.en) / IONIC_DELTA);
   // 800 stays above 500 K even at 0 bar (the pressure term floors at 0.01)
   // and at the low end of the electromagnetic pin.
-  const ceilingBase = Math.max(800, 1800 + order * 400 - polarity * 1000);
-  return { kind, order, energy, ceilingBase, counts: pairCounts(a, b, kind) };
+  return { kind, order, energy, counts: pairCounts(a, b, kind) };
 }
 
-// score = energy² × (1 − T / ceiling). The ceiling is one formula: polarity
-// lowers it, and pressure and the electromagnetic pin scale it the same way
-// for every pair.
-export function scoreRecipe(recipe, environment) {
+// Stabilization in kelvin. There is no temperature ceiling.
+export function scoreRecipe(recipe) {
   if (!recipe || !(recipe.energy > 0)) return 0;
-  const temperature = Number(environment && environment.temperature);
-  const t = Number.isFinite(temperature) ? temperature : 290;
-  const ceiling = postingScale(recipe.ceilingBase, environment);
-  if (!(ceiling > 0) || t >= ceiling) return 0;
-  return recipe.energy * recipe.energy * (1 - t / ceiling);
+  return recipe.energy * ENERGY_SCALE;
 }
 
-// One constant for every reaction: K = score / T. At 0 K the ranking is the score.
+// K = exp(−E/T), with E = −(stabilization × pin). The pin multiplies E.
 export function equilibriumConstant(recipe, environment) {
-  const score = scoreRecipe(recipe, environment);
+  const score = scoreRecipe(recipe);
   if (!(score > 0)) return 0;
-  const temperature = Number(environment && environment.temperature);
-  const t = Number.isFinite(temperature) ? temperature : 290;
-  if (!(t > 0)) return score;
-  return score / t;
+  const { em, t } = readPosting(environment);
+  if (!(t > 0)) return Infinity;
+  return Math.exp(score * em / t);
 }
 
 function pairCounts(a, b, kind) {
@@ -195,7 +294,7 @@ export function cohesion(rows, environment) {
   const em = Number.isFinite(Number(posted.electromagnetic)) ? Number(posted.electromagnetic) : 1;
   const geometry = buildGeometry(rows, em);
   let energy = 0;
-  for (const bond of geometry.bonds) energy += bond.energy || 0;
+  for (const bond of geometry.bonds) energy += bond.stabilization || Math.abs(bond.energy || 0);
   const count = Math.max(1, geometry.atoms.length);
   const perBond = geometry.bonds.length ? energy / geometry.bonds.length : 0;
   const raw = geometry.bonds.length === 0 ? 4000 : 350 + perBond * 900 + (energy / count) * 500;
@@ -203,7 +302,8 @@ export function cohesion(rows, environment) {
 }
 
 export function buildGeometry(rows, electromagnetic) {
-  const em = Number.isFinite(Number(electromagnetic)) ? Number(electromagnetic) : 1;
+  const posting = readPosting(electromagnetic);
+  const em = posting.em;
   const atoms = [];
   for (const row of rows || []) {
     const spec = BONDING[row.elementId];
@@ -241,8 +341,8 @@ export function buildGeometry(rows, electromagnetic) {
     return finish(atoms, [], true, "Nullon does not form a primary bond.", em);
   }
 
-  const bonds = [];
-  const used = new Set();
+  const linked = linkBonds(atoms);
+  const bonds = linked.bonds;
   const parent = atoms.map((_, index) => index);
   const find = (index) => {
     let cursor = index;
@@ -252,147 +352,51 @@ export function buildGeometry(rows, electromagnetic) {
     }
     return cursor;
   };
-  const unite = (i, j) => {
-    const a = find(i);
-    const b = find(j);
+  for (const bond of bonds) {
+    const a = find(bond.i);
+    const b = find(bond.j);
     if (a !== b) parent[b] = a;
-  };
-  const bonded = (i, j) => used.has(pairKey(i, j));
-
-  function add(i, j, kind, order) {
-    bonds.push({ i, j, kind, order });
-    used.add(pairKey(i, j));
-    unite(i, j);
-    if (kind === "covalent" || kind === "ionic") {
-      atoms[i].valenceLeft -= order;
-      atoms[j].valenceLeft -= order;
-    }
-    if (kind === "ionic") {
-      atoms[i].ionicLeft -= 1;
-      atoms[j].ionicLeft -= 1;
-    }
-    if (kind === "metallic") {
-      atoms[i].metalLeft -= 1;
-      atoms[j].metalLeft -= 1;
-    }
   }
-
-  function pick(scoreOf) {
-    let best = null;
-    for (let i = 0; i < atoms.length; i += 1) {
-      for (let j = i + 1; j < atoms.length; j += 1) {
-        if (bonded(i, j)) continue;
-        const score = scoreOf(atoms[i], atoms[j], i, j);
-        if (score == null) continue;
-        if (!best || score > best.score || (score === best.score && (i < best.i || (i === best.i && j < best.j)))) {
-          best = { i, j, score };
-        }
-      }
-    }
-    return best;
-  }
-
-  while (true) {
-    const best = pick((a, b, i, j) => {
-      if (bondClass(a, b) !== "ionic") return null;
-      const metal = a.kind === "metal" ? a : b;
-      const other = metal === a ? b : a;
-      if (metal.ionicLeft < 1 || other.ionicLeft < 1) return null;
-      if (a.valenceLeft < 1 || b.valenceLeft < 1) return null;
-      const joins = find(i) !== find(j) ? 1000 : 0;
-      return joins + metal.ionicLeft + other.ionicLeft;
-    });
-    if (!best) break;
-    add(best.i, best.j, "ionic", 1);
-  }
-
-  while (true) {
-    const best = pick((a, b, i, j) => {
-      if (bondClass(a, b) !== "covalent") return null;
-      if (a.valenceLeft < 1 || b.valenceLeft < 1) return null;
-      if (find(i) === find(j)) return null;
-      const termA = a.valence === 1;
-      const termB = b.valence === 1;
-      let score = 10000;
-      if (termA !== termB) score += 1000;
-      else if (!termA && !termB) score += 100;
-      const center = termA ? b : termB ? a : a.valenceLeft >= b.valenceLeft ? a : b;
-      return score + center.valenceLeft * 10 + Math.min(a.valenceLeft, b.valenceLeft);
-    });
-    if (!best) break;
-    add(best.i, best.j, "covalent", 1);
-  }
-
-  while (true) {
-    const best = pick((a, b) => {
-      if (bondClass(a, b) !== "covalent") return null;
-      if (a.valenceLeft < 2 || b.valenceLeft < 2) return null;
-      return a.valenceLeft + b.valenceLeft;
-    });
-    if (!best) break;
-    add(best.i, best.j, "covalent", 1);
-  }
-
-  const metalCount = atoms.filter((atom) => atom.kind === "metal").length;
-  const metalTarget = Math.min(4, Math.max(0, metalCount - 1));
-  const metalDegree = atoms.map(() => 0);
-  for (const bond of bonds) {
-    if (bond.kind === "metallic") {
-      metalDegree[bond.i] += 1;
-      metalDegree[bond.j] += 1;
-    }
-  }
-  while (true) {
-    const best = pick((a, b, i, j) => {
-      if (bondClass(a, b) !== "metallic") return null;
-      if (a.metalLeft < 1 || b.metalLeft < 1) return null;
-      const joins = find(i) !== find(j);
-      const hungry = metalDegree[i] < metalTarget || metalDegree[j] < metalTarget;
-      if (!joins && !hungry) return null;
-      return (joins ? 1000 : 0) + (metalTarget - metalDegree[i]) + (metalTarget - metalDegree[j]);
-    });
-    if (!best) break;
-    add(best.i, best.j, "metallic", 1);
-    metalDegree[best.i] += 1;
-    metalDegree[best.j] += 1;
-  }
-
-  for (const bond of bonds) {
-    if (bond.kind !== "covalent") continue;
-    const cap = maxCovalentOrder(atoms[bond.i], atoms[bond.j]);
-    while (bond.order < cap && atoms[bond.i].valenceLeft >= 1 && atoms[bond.j].valenceLeft >= 1) {
-      bond.order += 1;
-      atoms[bond.i].valenceLeft -= 1;
-      atoms[bond.j].valenceLeft -= 1;
-    }
-  }
-
   const components = new Set(atoms.map((_, index) => find(index)));
   const impossible = atoms.length > 1 && components.size > 1;
   const reason = impossible ? "No primary bond joins every atom into one molecule." : "";
   layout(atoms, bonds, em);
-  return finish(atoms, bonds, impossible, reason, em);
+  return finish(atoms, bonds, impossible, reason, em, linked.lattice, posting);
 }
 
-function finish(atoms, bonds, impossible, reason, em) {
+function finish(atoms, bonds, impossible, reason, em, lattice = false, posting = null) {
+  const environment = posting ? posting.posted : { electromagnetic: em, temperature: 290 };
   for (const bond of bonds) {
     bond.length = idealLength(atoms[bond.i], atoms[bond.j], bond.kind, bond.order, em);
     bond.label = bondLabel(bond.kind, bond.order);
-    bond.energy = bondEnergy(atoms[bond.i], atoms[bond.j]);
+    if (!(bond.stabilization > 0)) bond.stabilization = 0.5 * bond.order + Math.abs(atoms[bond.i].en - atoms[bond.j].en);
+    bond.energy = -bond.stabilization * ENERGY_SCALE;
+    bond.occupancy = occupancyOf(bond.energy, environment);
   }
   const meanLength = bonds.length
     ? bonds.reduce((sum, bond) => sum + bond.length, 0) / bonds.length
     : null;
+  const occupancy = bonds.length
+    ? bonds.reduce((sum, bond) => sum + bond.occupancy, 0) / bonds.length
+    : 0;
   const shape = impossible && atoms.length > 1 ? "Fragments" : shapeName(atoms, bonds);
   return {
     impossible,
     reason,
     shape,
+    lattice: Boolean(lattice),
+    occupancy,
+    energy: bonds.reduce((sum, bond) => sum + bond.energy, 0) * (posting ? posting.em : em),
     atoms: atoms.map((atom) => ({
       elementId: atom.elementId,
       name: atom.name,
       family: atom.family,
       isotope: atom.isotope,
+      kind: atom.kind,
+      valence: atom.valence,
+      charge: atom.charge,
+      ionic: atom.ionic,
+      en: atom.en,
       radius: atom.radius,
       x: atom.x,
       y: atom.y,
@@ -406,9 +410,56 @@ function finish(atoms, bonds, impossible, reason, em) {
       label: bond.label,
       length: bond.length,
       energy: bond.energy,
+      stabilization: bond.stabilization,
+      occupancy: bond.occupancy,
     })),
     meanLength,
   };
+}
+
+function valenceRoom(geometry, index) {
+  const atom = geometry.atoms[index];
+  if (!atom || !(atom.valence > 0)) return 0;
+  const used = geometry.bonds.reduce((sum, bond) => (
+    sum + ((bond.i === index || bond.j === index) ? bond.order : 0)
+  ), 0);
+  return atom.valence - used;
+}
+
+export function withBonds(geometry, specs, environment) {
+  const posting = readPosting(environment || { electromagnetic: 1, temperature: 290 });
+  const atoms = geometry.atoms;
+  const bonds = [];
+  let lattice = false;
+  for (const spec of specs || []) {
+    const i = spec.i;
+    const j = spec.j;
+    const order = spec.order;
+    if (!(order > 0) || !atoms[i] || !atoms[j]) continue;
+    const kind = bondClass(atoms[i], atoms[j]);
+    if (!kind) continue;
+    let stabilization = 0.5 * order + (order > 0 ? Math.abs(atoms[i].en - atoms[j].en) : 0);
+    bonds.push({ i, j, kind, order, stabilization });
+    if (kind === "ionic" && (atoms[i].elementId === "el_halex" || atoms[j].elementId === "el_halex")) lattice = true;
+  }
+  const next = finish(atoms, bonds, geometry.impossible, geometry.reason, posting.em, lattice, posting);
+  next.atoms = next.atoms.map((atom, index) => ({ ...atom, x: atoms[index].x, y: atoms[index].y, z: atoms[index].z }));
+  return next;
+}
+
+export function toggleBond(geometry, i, j, environment) {
+  const a = Math.min(i, j);
+  const b = Math.max(i, j);
+  if (a === b || !geometry.atoms[a] || !geometry.atoms[b]) return geometry;
+  const existing = geometry.bonds.find((bond) => Math.min(bond.i, bond.j) === a && Math.max(bond.i, bond.j) === b);
+  const specs = geometry.bonds
+    .filter((bond) => bond !== existing)
+    .map((bond) => ({ i: bond.i, j: bond.j, order: bond.order }));
+  if (!existing) {
+    if (valenceRoom(geometry, a) < 1 || valenceRoom(geometry, b) < 1) return geometry;
+    specs.push({ i: a, j: b, order: 1 });
+  }
+  return withBonds(geometry, specs, environment);
 }
 
 function shapeName(atoms, bonds) {

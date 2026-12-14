@@ -1,13 +1,11 @@
 // One pot. Products are a fixed function of the charged formulas, temperature,
 // pressure, and the electromagnetic pin. Mass scale does not enter.
-// Every pair has one score. The equilibrium constant is that score over
-// temperature, so heat and pressure move every reaction the same way.
-// The pot keeps the combination with the greatest total constant. A molecule
-// remains only when that beats the pieces it could split into. Names are
-// applied after the amounts exist. Listing never decides the pot.
+// Atoms link into a bond graph while valence remains, lowest energy first.
+// Occupancy of a bond is 1 / (1 + exp(E/T)), and the pin multiplies E.
+// Names are applied after that graph exists. Listing never decides the pot.
 
 import { ELEMENTS_BY_ID, SHARED_BY_ID, SHARED_MOLECULES } from "./atlas.js";
-import { equilibriumConstant, pairRecipe, pressureFactor, scoreRecipe } from "./geometry.js";
+import { buildGeometry, graphSignature, pairRecipe, pressureFactor } from "./geometry.js";
 
 const ATOM = Object.freeze({
   el_hydrol: Object.freeze({ mass: 1, state: "dimer", split: 3200 }),
@@ -141,7 +139,7 @@ function postedTemperature(environment) {
 }
 
 // One threshold per substance, at 1 bar, from its listed phase and density.
-// Pressure shifts it with the same factor that shifts every bond ceiling.
+// Pressure shifts it by the same factor for every substance.
 export function phasePoint(element) {
   const density = Number(element && element.density) || 1;
   if (!element) return 0;
@@ -189,6 +187,27 @@ function addBatch(batches, counts, moles) {
   else batches.set(key, { counts, moles });
 }
 
+function formatOccupancy(value) {
+  if (!Number.isFinite(value) || value < 0) return "0.00";
+  return Math.min(1, value).toFixed(2);
+}
+
+const GRAPH_NAMES = new Map();
+for (const molecule of SHARED_MOLECULES) {
+  const rows = Object.entries(molecule.counts).map(([elementId, count]) => ({
+    elementId,
+    count,
+    isotope: "common",
+  }));
+  const signature = graphSignature(buildGeometry(rows, { temperature: 290, pressure: 1, electromagnetic: 1 }));
+  if (signature && !GRAPH_NAMES.has(signature)) GRAPH_NAMES.set(signature, molecule.name);
+}
+
+export function knownGraphName(geometry) {
+  const signature = graphSignature(geometry);
+  return signature ? GRAPH_NAMES.get(signature) || "" : "";
+}
+
 function formatPlain(value) {
   if (!Number.isFinite(value) || Math.abs(value) < 1e-6) return "0";
   const abs = Math.abs(value);
@@ -198,10 +217,20 @@ function formatPlain(value) {
   return value.toFixed(Math.min(6, Math.ceil(-Math.log10(abs)) + 1));
 }
 
-// One linear equilibrium. Variables are bare atoms and every pair whose
-// constant is positive. The objective is the sum of constant × formula units.
-// Atom rows are equalities, so the result conserves every element. Bland's
-// rule keeps the pivots deterministic.
+function graphFacts(counts, posted) {
+  const rows = Object.entries(counts)
+    .filter(([, count]) => count > 0)
+    .map(([elementId, count]) => ({ elementId, count, isotope: "common" }));
+  const geometry = buildGeometry(rows, posted);
+  const t = Math.max(postedTemperature(posted), 1e-6);
+  const k = geometry.bonds.length ? -geometry.energy / t : 0;
+  return { geometry, k };
+}
+
+// One linear equilibrium. Variables are bare atoms and every linked graph
+// whose valence formula is in the pool, including carbon chains and rings.
+// The weight is the van't Hoff exponent, stabilization × pin / T.
+// Atom rows are equalities. Bland's rule keeps the pivots deterministic.
 function equilibrate(pool, posted) {
   const ids = Object.keys(pool).filter((id) => pool[id] > 1e-12).sort();
   const m = ids.length;
@@ -211,19 +240,35 @@ function equilibrate(pool, posted) {
     counts: { [id]: 1 },
     score: 0,
     k: 0,
+    geometry: null,
     column: ids.map((other) => (other === id ? 1 : 0)),
   }));
+  const seen = new Set(ids.map((id) => `${id}:1`));
+  function offer(counts) {
+    const key = Object.keys(counts).sort().map((id) => `${id}:${counts[id]}`).join("|");
+    if (seen.has(key)) return;
+    seen.add(key);
+    const facts = graphFacts(counts, posted);
+    if (!(facts.k > 0)) return;
+    const column = Array(m).fill(0);
+    for (const [id, count] of Object.entries(counts)) column[at[id]] = count;
+    species.push({
+      counts,
+      score: facts.geometry.energy,
+      k: facts.k,
+      geometry: facts.geometry,
+      column,
+    });
+  }
   for (let i = 0; i < m; i += 1) {
     for (let j = i; j < m; j += 1) {
       const recipe = pairRecipe(ids[i], ids[j]);
       if (!recipe) continue;
-      const score = scoreRecipe(recipe, posted);
-      const k = equilibriumConstant(recipe, posted);
-      if (!(k > 0)) continue;
-      const column = Array(m).fill(0);
-      for (const [id, count] of Object.entries(recipe.counts)) column[at[id]] = count;
-      species.push({ counts: recipe.counts, score, k, column });
+      offer(recipe.counts);
     }
+  }
+  if (ids.includes("el_carbex")) {
+    for (const count of [3, 4, 5, 6]) offer({ el_carbex: count });
   }
   const supply = ids.map((id) => pool[id]);
   const amounts = maximizeConstant(species, supply);
@@ -328,7 +373,8 @@ export function balanceSolution(charges, assembledRows, environment) {
   for (const made of equilibrate(pool, posted)) {
     addBatch(batches, made.counts, made.moles);
     const batch = batches.get(compositionKey(rowsOf(made.counts)));
-    if (batch && batch.score == null) {
+    if (batch && batch.geometry == null) {
+      batch.geometry = made.geometry;
       batch.score = made.score;
       batch.k = made.k;
     }
@@ -336,21 +382,25 @@ export function balanceSolution(charges, assembledRows, environment) {
 
   const products = [...batches.values()].map((item) => {
     const rows = rowsOf(item.counts);
+    const geometry = item.geometry || buildGeometry(rows, posted);
     const mass = (item.moles * molarMass(rows)) / 1000;
+    const named = knownGraphName(geometry);
     return {
       key: compositionKey(rows),
       rows,
       counts: item.counts,
       mass,
       moles: item.moles,
-      name: labelCounts(item.counts),
-      score: item.score || 0,
-      k: item.k || 0,
+      name: named || elementFormula(rows),
+      score: geometry.energy || 0,
+      k: geometry.occupancy || 0,
       phase: phaseOf(item.counts, posted),
       massText: `${formatMass(mass)} kg`,
       molesText: formatPlain(item.moles),
-      scoreText: formatPlain(item.score || 0),
-      kText: formatPlain(item.k || 0),
+      scoreText: formatPlain(geometry.energy || 0),
+      kText: formatOccupancy(geometry.occupancy || 0),
+      occupancyText: formatOccupancy(geometry.occupancy || 0),
+      energyText: formatPlain(geometry.energy || 0),
     };
   });
   products.sort((a, b) => b.mass - a.mass || a.name.localeCompare(b.name) || a.key.localeCompare(b.key));
