@@ -766,3 +766,14 @@ moleculeBehaviour.insertAdjacentHTML("beforeend", VECTOR_FIELDS.map(([id, label]
 renderCatalog();
 paintCharges();
 renderReadout();
+
+const returnComponents = document.querySelector("#return-components");
+if (returnComponents && new URLSearchParams(location.search).get("from") === "components") {
+  returnComponents.hidden = false;
+  returnComponents.querySelector("a").addEventListener("click", (event) => {
+    if (window.parent !== window) {
+      event.preventDefault();
+      window.parent.postMessage({ source: "seedlings-chemistry", type: "back-to-components" }, location.origin);
+    }
+  });
+}
