@@ -1,13 +1,10 @@
+import { VECTOR_FIELDS } from "../../chemistry/js/atlas.js";
 import {
-  ELEMENTS,
-  ELEMENTS_BY_ID,
-  SHARED_MOLECULES,
-  VECTOR_FIELDS,
-  band,
-} from "../../chemistry/js/atlas.js";
-import { buildGeometry } from "../../chemistry/js/geometry.js";
+  assayFor,
+  catalogEntries,
+  catalogMarkup,
+} from "../../chemistry/js/catalog.js";
 import { mountPreview } from "../../chemistry/js/preview.js";
-import { simulate } from "../../chemistry/js/simulate.js";
 import {
   MAGNETIC_FORCE_FORMULA,
   NEIGHBOUR_PRESSURE_FORMULA,
@@ -17,8 +14,6 @@ import {
   DEFAULT_CONDITIONS,
   POWERED_AT,
   behaviourOf,
-  rowsFromChoice,
-  rowsFromCounts,
 } from "./matter.js";
 import {
   APPLIED_CURRENT_MAX,
@@ -42,7 +37,6 @@ import {
 } from "./world.js";
 
 const STORE_KEY = "seedlings-component-bench-v1";
-const PRIVATE_KEY = "seedlings-chemistry-private";
 const P_MIN = 0.01;
 const P_MAX = 500;
 const MARKS = ["warp", "strange", "flux"];
@@ -102,7 +96,6 @@ let history = [];
 let appliedEvents = [{ second: 0, applied: DEFAULT_APPLIED_CURRENT }];
 let stampList = [];
 let inletArm = null;
-let openTabs = null;
 let folders = [{ id: "bench", name: "Bench" }];
 let folderId = "bench";
 let blueprints = [];
@@ -166,350 +159,31 @@ function sameConditions(a, b) {
   return a.temperature === b.temperature && a.pressure === b.pressure && a.electromagnetic === b.electromagnetic && a.massScale === b.massScale;
 }
 
-const SUBSCRIPT = ["₀", "₁", "₂", "₃", "₄", "₅", "₆", "₇", "₈", "₉"];
 const INLET_COLOR = { warp: "#b48cff", strange: "#e07070", flux: "#7dcea0" };
 const INLET_LETTER = { warp: "W", strange: "S", flux: "F" };
 
-function subscript(value) {
-  return String(value).replace(/\d/g, (digit) => SUBSCRIPT[digit]);
-}
-
-function formulaOfCounts(counts) {
-  return Object.keys(counts)
-    .sort((a, b) => ELEMENTS_BY_ID[a].name.localeCompare(ELEMENTS_BY_ID[b].name))
-    .map((id) => `${ELEMENTS_BY_ID[id].name}${counts[id] > 1 ? subscript(counts[id]) : ""}`)
-    .join(" · ");
-}
-
-function loadPrivate() {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(PRIVATE_KEY) || "[]");
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-// Shelf headings use the posting the chemistry bench opens on, so the list
-// matches that assay before a condition moves.
-const SHELF = Object.freeze({
-  temperature: 290,
-  pressure: 1,
-  electromagnetic: 1,
-  massScale: 1,
-});
-
-const FIELD_LABEL = Object.fromEntries(VECTOR_FIELDS);
-
-// The heading is the strongest assay attribute. Electrical conductivity takes
-// the heading only when it is strictly stronger than every other attribute.
-function leadingBehaviour(counts) {
-  const rows = Object.entries(counts)
-    .filter(([, count]) => count > 0)
-    .map(([elementId, count]) => ({ elementId, count, isotope: "common" }));
-  if (!rows.length) return "";
-  const vector = simulate(rows, SHELF).vector || {};
-  let best = "";
-  let bestValue = -Infinity;
-  for (const [field] of VECTOR_FIELDS) {
-    const value = Number(vector[field]);
-    if (value > bestValue) {
-      best = field;
-      bestValue = value;
-    } else if (value === bestValue && best === "electrical_conductivity") {
-      best = field;
-    }
-  }
-  return best;
-}
-
-function catalog() {
-  const saved = loadPrivate().map((item) => {
-    const rows = rowsFromChoice(item.choice);
-    if (!rows) return null;
-    const counts = {};
-    for (const row of rows) counts[row.elementId] = (counts[row.elementId] || 0) + row.count;
-    return {
-      id: `yours:${item.name}:${item.choice}`,
-      choice: item.choice,
-      name: item.name,
-      formula: item.formula || formulaOfCounts(counts),
-      note: item.description || "",
-      kind: "yours",
-      source: "yours",
-      behaviour: leadingBehaviour(counts),
-      category: "Yours",
-      text: `${item.name} ${item.description || ""} ${item.formula || ""}`,
-      rows,
-    };
-  }).filter(Boolean);
-  const shared = SHARED_MOLECULES.map((molecule) => {
-    const formula = formulaOfCounts(molecule.counts);
-    const behaviour = leadingBehaviour(molecule.counts);
-    return {
-      id: molecule.id,
-      choice: molecule.id,
-      name: molecule.name,
-      formula,
-      note: molecule.notes[0] || "",
-      kind: "shared",
-      source: "shared",
-      behaviour,
-      category: FIELD_LABEL[behaviour] || "Shared",
-      text: `${molecule.name} ${formula} ${molecule.notes.join(" ")}`,
-      rows: rowsFromCounts(molecule.counts),
-    };
-  });
-  const elemental = ELEMENTS.map((element) => {
-    const behaviour = leadingBehaviour({ [element.id]: 1 });
-    return {
-      id: `native:${element.id}`,
-      choice: `native:${element.id}`,
-      name: element.name,
-      formula: element.name,
-      note: element.memorable,
-      kind: "element",
-      source: "element",
-      behaviour,
-      category: FIELD_LABEL[behaviour] || "Elemental",
-      text: `${element.name} ${element.epithet} ${element.memorable}`,
-      rows: rowsFromChoice(`native:${element.id}`),
-    };
-  });
-  return [...saved, ...shared, ...elemental];
-}
-
-function editable() {
-  return index === 0 && !playing;
-}
-
-function viewed() {
-  return frames[index] || frames[0];
-}
-
-function normalizeTemps(world) {
-  for (const stack of Object.values(world.cells)) {
-    for (const tile of stack) tile.temperature = conditions.temperature;
-  }
-}
-
-function appliedAt(second) {
-  let value = DEFAULT_APPLIED_CURRENT;
-  for (const event of appliedEvents) {
-    if (event.second <= second) value = event.applied;
-  }
-  return value;
-}
-
-function currentApplied() {
-  const value = Number(currentNum.value);
-  return clamp(Number.isFinite(value) ? value : DEFAULT_APPLIED_CURRENT, 0, APPLIED_CURRENT_MAX);
-}
-
-function formatCurrent(value) {
-  return Number(value).toFixed(2);
-}
-
-function retimeline() {
-  playing = false;
-  playButton.textContent = "Play";
-  normalizeTemps(layout);
-  const applied = currentApplied();
-  appliedEvents = [{ second: 0, applied }];
-  stampList = [];
-  const world = cloneWorld(layout);
-  const report = assess(world, conditions, { applied });
-  frames = [{ second: 0, world, ...report, moves: [] }];
-  index = 0;
-  clearFlights();
-  syncTimeline();
-  syncConditions();
-  syncCatalog();
-  syncAssay();
-  paint();
-  persist();
-}
-
-function rememberLayout() {
-  history.push(cloneWorld(layout));
-  if (history.length > 100) history.shift();
-  syncUndo();
-}
-
-function syncUndo() {
-  undoButton.disabled = history.length === 0;
-}
-
-function undo() {
-  if (history.length === 0) {
-    note("Nothing to undo.");
-    return;
-  }
-  layout = history.pop();
-  syncUndo();
-  retimeline();
-  note("Undid the last lattice edit.");
-}
-
-function withHistory(mutate) {
-  if (pointer && pointer.remembered) {
-    mutate();
-    return;
-  }
-  rememberLayout();
-  if (pointer) pointer.remembered = true;
-  mutate();
-}
-
-function addStamp(second, kind) {
-  let stamp = stampList.find((item) => item.second === second);
-  if (!stamp) {
-    stamp = { second, kinds: [] };
-    stampList.push(stamp);
-    stampList.sort((a, b) => a.second - b.second);
-  }
-  if (!stamp.kinds.includes(kind)) stamp.kinds.push(kind);
-}
-
-function ensurePlaying() {
-  if (playing) return;
-  playing = true;
-  playButton.textContent = "Pause";
-  playStamp = 0;
-  playAccum = 0;
-  playFrame = requestAnimationFrame(playLoop);
-}
-
-function rewriteFromPlayhead(kind, { resume, reassess, applied }) {
-  const second = frames[index].second;
-  const atEnd = index >= frames.length - 1;
-  const running = playing;
-  const marked = running || frames.length > 1 || second > 0;
-  if (!atEnd) frames = frames.slice(0, index + 1);
-  stampList = stampList.filter((stamp) => stamp.second <= second);
-  if (applied === undefined) {
-    appliedEvents = appliedEvents.filter((event) => event.second <= second);
-  } else {
-    appliedEvents = appliedEvents.filter((event) => event.second < second);
-    appliedEvents.push({ second, applied });
-  }
-  if (marked) addStamp(second, kind);
-  if (reassess) {
-    const frame = frames[index];
-    const report = assess(frame.world, conditions, { applied: appliedAt(second) });
-    frame.potentials = report.potentials;
-    frame.failures = report.failures;
-    frame.unusable = report.unusable;
-    frame.supply = report.supply;
-  }
-  syncTimeline();
-  paint();
-  persist();
-  if (resume && (!atEnd || running)) ensurePlaying();
-}
-
-function commitApplied(value, { resume }) {
-  const next = clamp(value, 0, APPLIED_CURRENT_MAX);
-  const second = frames[index] ? frames[index].second : 0;
-  if (Math.abs(appliedAt(second) - next) < 1e-9) return;
-  currentNum.value = formatCurrent(next);
-  currentRange.value = String(next);
-  rewriteFromPlayhead("electricity", { resume, reassess: true, applied: next });
-}
-
-function inletLabel(kind) {
-  if (kind === "strange") return "Strange";
-  return kind[0].toUpperCase() + kind.slice(1);
-}
-
-function placeInlet(kind, cell) {
-  if (index === 0) {
-    rememberLayout();
-    setInlet(layout, kind, cell);
-  }
-  setInlet(frames[index].world, kind, cell);
-  rewriteFromPlayhead(kind, { resume: true, reassess: false });
-}
-
-function roleText(trait) {
-  const parts = [];
-  if (trait.structural) parts.push("Structural");
-  if (trait.conducts) parts.push("Conducts");
-  if (trait.magnetic) parts.push("Magnetic");
-  if (parts.length === 0) parts.push("Quiet");
-  return parts.join(" · ");
-}
-
 function syncCatalog() {
-  const scroll = moleculeList.scrollTop;
-  const seen = [...moleculeList.querySelectorAll("details")];
-  if (seen.length) openTabs = new Map(seen.map((details) => [details.dataset.group, details.open]));
-  const query = catalogQuery.trim().toLowerCase();
-  const behaviour = moleculeBehaviour.value;
-  const sortKey = moleculeSort.value === "formula" ? "formula" : "name";
-  const entries = catalog().filter((entry) => {
-    if (catalogSource === "yours" && entry.source !== "yours") return false;
-    if (catalogSource === "shared" && entry.source !== "shared") return false;
-    if (behaviour && entry.behaviour !== behaviour) return false;
-    return !query || entry.text.toLowerCase().includes(query);
+  const pressed = brush ? (brush.choice || brush.id) : "";
+  moleculeList.innerHTML = catalogMarkup(catalogEntries(), {
+    query: moleculeSearch.value,
+    behaviour: moleculeBehaviour.value,
+    source: catalogSource,
+    sort: moleculeSort.value,
+    pressed,
   });
-  const categories = [];
-  for (const entry of entries) {
-    let group = categories.find((item) => item.name === entry.category);
-    if (!group) {
-      group = { name: entry.category, entries: [] };
-      categories.push(group);
-    }
-    group.entries.push(entry);
-  }
-  const order = ["Yours", ...VECTOR_FIELDS.map(([, label]) => label)];
-  categories.sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name));
-  for (const group of categories) {
-    group.entries.sort((a, b) => a[sortKey].localeCompare(b[sortKey]));
-  }
-  moleculeList.innerHTML = categories.map((group) => {
-    const remembered = openTabs ? openTabs.get(group.name) : undefined;
-    const open = query || behaviour || remembered === true || (remembered === undefined && (group.name === "Yours" || catalogSource === "yours"));
-    return `<details data-group="${esc(group.name)}" ${open ? "open" : ""}>
-      <summary>${esc(group.name)} <span class="hint">${group.entries.length}</span></summary>
-      <ul class="catalog-items">${group.entries.map((entry) => {
-        const pressed = brush && brush.id === entry.id;
-        return `<li><button type="button" data-molecule="${esc(entry.id)}" aria-pressed="${pressed ? "true" : "false"}">
-          <strong>${esc(entry.name)}</strong>
-          <span>${esc(entry.formula)}</span>
-        </button></li>`;
-      }).join("")}</ul>
-    </details>`;
-  }).join("") || `<p class="hint">No molecules match. Save one on the chemistry bench, or clear the filters.</p>`;
-  moleculeList.scrollTop = scroll;
-}
-
-function meter(field, label, vector, baseline) {
-  const value = vector[field] ?? 0;
-  const width = clamp(value, 0, 100);
-  const delta = baseline && baseline[field] !== value
-    ? ` <span class="delta">baseline ${baseline[field]}</span>`
-    : "";
-  return `<div class="meter">
-    <div class="meter-top">
-      <span class="meter-name">${esc(label)}</span>
-      <span class="meter-val" data-field="${field}">${value} · ${band(Math.min(value, 100))}${delta}</span>
-    </div>
-    <div class="track"><div class="fill" style="width: ${width}%"></div></div>
-  </div>`;
 }
 
 function syncAssay() {
-  if (!brush) {
-    assaySummary.textContent = "Pick a molecule.";
-    assayBody.innerHTML = `<p class="hint">The lattice takes the molecule you pick here.</p>`;
+  if (!brush || !brush.rows) {
+    assaySummary.textContent = "Select a molecule.";
+    assayBody.innerHTML = `<p class="hint">Add an element, then click a molecule in the preview.</p>`;
     preview.show([], { refit: true });
     previewKey = "";
-    previewShape.textContent = "Pick a molecule.";
+    previewShape.textContent = "Select a molecule.";
     return;
   }
-  const trait = behaviourOf(brush.rows, conditions);
-  const geometry = buildGeometry(brush.rows, conditions.electromagnetic);
+  const posted = assayFor(brush.rows, conditions);
+  const geometry = posted.geometry;
   const refit = previewKey !== brush.id;
   previewKey = brush.id;
   preview.show([{
@@ -522,15 +196,9 @@ function syncAssay() {
     meanLength: geometry.meanLength,
     selected: true,
   }], { refit });
-  previewShape.textContent = geometry.shape ? `${brush.name}. ${geometry.shape}.` : brush.name;
-  assaySummary.textContent = brush.name;
-  const env = trait.envelope;
-  const note = brush.kind === "element"
-    ? "Elemental molecule. The vector is its native character."
-    : (brush.note || "");
-  assayBody.innerHTML = `<p class="flat">${esc(roleText(trait))}. Envelope ${env.tMin}–${env.tMax} K, ${formatBar(env.pMin)}–${formatBar(env.pMax)} bar.</p>
-    <p class="flat">${esc(note)}</p>
-    <div class="group"><h3>Character</h3>${VECTOR_FIELDS.map(([field, label]) => meter(field, label, trait.vector, trait.result && trait.result.baseline)).join("")}</div>`;
+  previewShape.textContent = geometry && geometry.shape ? `${brush.name}. ${geometry.shape}.` : brush.name;
+  assaySummary.textContent = brush.name || "Select a molecule.";
+  assayBody.innerHTML = posted.html;
 }
 
 function scaleHtml(ticks) {
@@ -944,7 +612,7 @@ function note(text) {
 }
 
 function pickBrush(id) {
-  brush = catalog().find((entry) => entry.id === id) || null;
+  brush = catalogEntries().find((entry) => entry.choice === id || entry.id === id) || null;
   syncCatalog();
   syncAssay();
   persist();
@@ -996,7 +664,7 @@ function applyTool(x, y) {
   }
   if (tool === "place") {
     if (!brush) {
-      note("Pick a molecule in the chemistry panel.");
+      note("Pick a molecule.");
       return;
     }
     withHistory(() => addTile(layout, x, y, {
@@ -1229,7 +897,7 @@ moleculeSearch.addEventListener("input", () => {
   syncCatalog();
 });
 
-document.querySelector("#chemistry-title").closest(".chemistry-panel").addEventListener("click", (event) => {
+document.querySelector("#molecule-title").closest(".molecule-panel").addEventListener("click", (event) => {
   const chip = event.target.closest("[data-source]");
   if (!chip || !chip.closest(".chips")) return;
   catalogSource = chip.dataset.source;
@@ -1243,9 +911,9 @@ moleculeBehaviour.addEventListener("change", () => syncCatalog());
 moleculeSort.addEventListener("change", () => syncCatalog());
 
 moleculeList.addEventListener("click", (event) => {
-  const button = event.target.closest("[data-molecule]");
+  const button = event.target.closest("[data-choose]");
   if (!button) return;
-  pickBrush(button.dataset.molecule);
+  pickBrush(button.dataset.choose);
 });
 
 undoButton.addEventListener("click", () => undo());
@@ -1412,7 +1080,7 @@ window.addEventListener("message", (event) => {
   overlay.hidden = true;
   syncCatalog();
   if (brush) {
-    const fresh = catalog().find((entry) => entry.id === brush.id);
+    const fresh = catalogEntries().find((entry) => entry.choice === brush.id || entry.id === brush.id);
     if (fresh) brush = fresh;
   }
   syncAssay();

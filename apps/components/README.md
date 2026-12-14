@@ -1,6 +1,6 @@
 Run `python3 -m http.server 8765` from the `apps` folder and open `http://127.0.0.1:8765/components/`. The chemistry bench stays at `http://127.0.0.1:8765/chemistry/`.
 
-This is the component printing bench. One molecule is one square on an infinite lattice. Pick a molecule in the chemistry panel and place it. Posted conditions match the chemistry bench: temperature, pressure, electromagnetic pin, and mass scale, each with a scale on the scrollbar. Failure numbers are the tightest envelopes of the molecules on the lattice, plus electrical breakdown and shock. Adding or removing a molecule updates those numbers.
+This is the component printing bench. One molecule is one square on an infinite lattice. Pick a molecule in the Molecule panel and place it. Posted conditions match the chemistry bench: temperature, pressure, electromagnetic pin, and mass scale, each with a scale on the scrollbar. Failure numbers are the tightest envelopes of the molecules on the lattice, plus electrical breakdown and shock. Adding or removing a molecule updates those numbers.
 
 The timeline under the lattice plays at 1×, 2×, 4×, and 8×, out to 600 ticks. A tick is the smallest time unit inside a component. The left end is the initial state and the right end is the last simulated tick. Editing tiles is only at tick 0. Changing the conditions or the layout clears later ticks. Reset, to the left of Play, goes back to tick 0 and keeps the later ticks. Clear, at the top of the lattice, puts the working component back to an empty start. Undo puts a lattice edit back, from the Undo button or Ctrl+Z (Cmd+Z on a Mac). Cut and Copy use Ctrl+X and Ctrl+C.
 
@@ -18,8 +18,8 @@ P = (σ / 100) · (0.35 + 0.65 · φ) · (S / 20)
 
 Tile roles come from the chemistry assay at the posted conditions. Conducts at electrical conductivity 40 or above, and a magnetic tile conducts too. Structural at strength 55 or above. Magnetic when storage times the electromagnetic pin is 24 or above and the tile is not structural. Flood marks for warp, strange matter, and flux are stored on cells and are not simulated. Inlets are separate from those marks: one of each kind, stored on the run, and not simulated. If any tile hits a failure condition, the whole component is unusable. A tile outside its envelope is drawn with a thick red outline.
 
-Posted conditions and blueprints sit side by side under the lattice. Chemistry stays to the right of that pair.
+Posted conditions and blueprints sit side by side under the lattice. Molecule stays to the right of that pair.
 
-The molecule list is the chemistry bench’s window: headings are the strongest assay attribute, search, and the molecules saved there. Each assay attribute has one label. Open chemistry bench keeps this lattice where it is. That bench then shows Back to component design at the top. Blueprints keep a selection in folders, and a copy can be previewed on hover, placed with the left button, and dropped with the right button.
+The Molecule window is the chemistry bench’s molecule window: the same list, the same search, and the same headings. A click here places the molecule on the lattice. The assay under it is the chemistry bench’s assay: the same labels, the same character, and the same behaviour. Open chemistry bench keeps this lattice where it is. That bench then shows Back to component design at the top. Blueprints keep a selection in folders, and a copy can be previewed on hover, placed with the left button, and dropped with the right button.
 
 `node --test apps/components/js/world.test.js` from the repository root checks one tick of movement.

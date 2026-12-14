@@ -105,8 +105,7 @@ function nativeRecord(element) {
     reactions: [],
     profile: profileFromSource(element, [
       `${element.name}, ${element.epithet}. ${element.memorable}`,
-      "Native molecule: the elemental form a separator may emit. Engineering binds this molecule id, not the element.",
-      "Boring on purpose. The interesting numbers live on compounds.",
+      "The pot charges this atom and the lattice places this same molecule.",
     ]),
   };
 }

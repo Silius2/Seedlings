@@ -187,7 +187,7 @@ function addBatch(batches, counts, moles) {
   else batches.set(key, { counts, moles });
 }
 
-function formatOccupancy(value) {
+export function formatOccupancy(value) {
   if (!Number.isFinite(value) || value < 0) return "0.00";
   return Math.min(1, value).toFixed(2);
 }
@@ -208,7 +208,7 @@ export function knownGraphName(geometry) {
   return signature ? GRAPH_NAMES.get(signature) || "" : "";
 }
 
-function formatPlain(value) {
+export function formatPlain(value) {
   if (!Number.isFinite(value) || Math.abs(value) < 1e-6) return "0";
   const abs = Math.abs(value);
   if (abs >= 100) return String(Math.round(value));

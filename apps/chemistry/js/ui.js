@@ -4,16 +4,22 @@ import {
   SHARED_MOLECULES,
   TABLE_SEATS,
   VECTOR_FIELDS,
-  band,
 } from "./atlas.js";
 import { buildGeometry, toggleBond, withBonds } from "./geometry.js";
 import { mountPreview } from "./preview.js";
 import { simulate } from "./simulate.js";
-import { balanceSolution, compositionOf, knownGraphName } from "./solution.js";
+import { balanceSolution, knownGraphName } from "./solution.js";
+import {
+  assayBodyHtml,
+  catalogEntries,
+  catalogMarkup,
+  formulaOfCounts,
+  loadPrivate,
+  storePrivate,
+} from "./catalog.js";
 
 const P_MIN = 0.01;
 const P_MAX = 500;
-const PRIVATE_KEY = "seedlings-chemistry-private";
 
 const palette = document.querySelector("#palette");
 const moleculeSearch = document.querySelector("#molecule-search");
@@ -77,12 +83,6 @@ const electromagneticNum = document.querySelector("#electromagnetic-num");
 const mass = document.querySelector("#mass");
 const massNum = document.querySelector("#mass-num");
 
-const SUBSCRIPT = ["₀", "₁", "₂", "₃", "₄", "₅", "₆", "₇", "₈", "₉"];
-
-function subscript(value) {
-  return String(value).replace(/\d/g, (digit) => SUBSCRIPT[digit]);
-}
-
 function esc(value) {
   return String(value).replace(/[&<>"']/g, (char) => ({
     "&": "&amp;",
@@ -95,12 +95,6 @@ function esc(value) {
 
 function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
-}
-
-function formatPressure(value) {
-  const abs = Math.abs(value);
-  const digits = abs >= 100 ? 0 : abs >= 10 ? 1 : abs >= 1 ? 2 : 3;
-  return `${value.toFixed(digits)} bar`;
 }
 
 function pressureInputString(value) {
@@ -188,13 +182,6 @@ function paintSelection() {
   }
 }
 
-function formulaOfCounts(counts) {
-  return Object.keys(counts)
-    .sort((a, b) => ELEMENTS_BY_ID[a].name.localeCompare(ELEMENTS_BY_ID[b].name))
-    .map((id) => `${ELEMENTS_BY_ID[id].name}${counts[id] > 1 ? subscript(counts[id]) : ""}`)
-    .join(" · ");
-}
-
 function chargeOptionsMarkup(selected) {
   const elements = ELEMENTS.map((element) => {
     const value = `native:${element.id}`;
@@ -211,19 +198,6 @@ function chargeOptionsMarkup(selected) {
   return `<optgroup label="Elements">${elements}</optgroup><optgroup label="Molecules">${shared}</optgroup>${savedGroup}`;
 }
 
-function loadPrivate() {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(PRIVATE_KEY) || "[]");
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-function storePrivate(list) {
-  localStorage.setItem(PRIVATE_KEY, JSON.stringify(list));
-}
-
 function addCharge(choice) {
   charges.push({ choice, mass: "1" });
   paintCharges();
@@ -231,126 +205,13 @@ function addCharge(choice) {
   renderReadout();
 }
 
-function countsOfChoice(choice) {
-  const counts = {};
-  for (const row of compositionOf(choice, [])) {
-    counts[row.elementId] = (counts[row.elementId] || 0) + row.count;
-  }
-  return counts;
-}
-
-// Shelf headings use the posting the bench opens on, so the list matches the
-// assay you read before moving a condition.
-const SHELF = Object.freeze({
-  temperature: 290,
-  pressure: 1,
-  electromagnetic: 1,
-  massScale: 1,
-});
-
-const FIELD_LABEL = Object.fromEntries(VECTOR_FIELDS);
-
-// The heading is the strongest assay attribute. Electrical conductivity takes
-// the heading only when it is strictly stronger than every other attribute;
-// a tie keeps the earlier field in VECTOR_FIELDS.
-function leadingBehaviour(counts) {
-  const rows = Object.entries(counts)
-    .filter(([, count]) => count > 0)
-    .map(([elementId, count]) => ({ elementId, count }));
-  if (!rows.length) return "";
-  const vector = simulate(rows, SHELF).vector;
-  let best = "";
-  let bestValue = -Infinity;
-  for (const [field] of VECTOR_FIELDS) {
-    const value = Number(vector[field]);
-    if (value > bestValue) {
-      best = field;
-      bestValue = value;
-    } else if (value === bestValue && best === "electrical_conductivity") {
-      best = field;
-    }
-  }
-  return best;
-}
-
-function catalogEntries() {
-  const saved = loadPrivate().map((item) => {
-    return {
-      choice: item.choice,
-      title: item.name,
-      formula: item.formula,
-      text: `${item.name} ${item.description || ""} ${item.formula}`,
-      source: "yours",
-      behaviour: leadingBehaviour(countsOfChoice(item.choice)),
-      category: "Yours",
-    };
-  });
-  const shared = SHARED_MOLECULES.map((molecule) => {
-    const formula = formulaOfCounts(molecule.counts);
-    const behaviour = leadingBehaviour(molecule.counts);
-    return {
-      choice: molecule.id,
-      title: molecule.name,
-      formula,
-      text: `${molecule.name} ${formula} ${molecule.notes.join(" ")}`,
-      source: "shared",
-      behaviour,
-      category: FIELD_LABEL[behaviour] || "Shared",
-    };
-  });
-  return [...saved, ...shared];
-}
-
 function renderCatalog() {
-  const query = moleculeSearch.value.trim().toLowerCase();
-  const behaviour = moleculeBehaviour.value;
-  const sortKey = moleculeSort.value === "formula" ? "formula" : "title";
-  const entries = catalogEntries().filter((entry) => {
-    if (catalogSource !== "all" && entry.source !== catalogSource) return false;
-    if (behaviour && entry.behaviour !== behaviour) return false;
-    return !query || entry.text.toLowerCase().includes(query);
+  moleculeList.innerHTML = catalogMarkup(catalogEntries(), {
+    query: moleculeSearch.value,
+    behaviour: moleculeBehaviour.value,
+    source: catalogSource,
+    sort: moleculeSort.value,
   });
-  const categories = [];
-  for (const entry of entries) {
-    let group = categories.find((item) => item.name === entry.category);
-    if (!group) {
-      group = { name: entry.category, entries: [] };
-      categories.push(group);
-    }
-    group.entries.push(entry);
-  }
-  const order = ["Yours", ...VECTOR_FIELDS.map(([, label]) => label)];
-  categories.sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name));
-  for (const group of categories) {
-    group.entries.sort((a, b) => a[sortKey].localeCompare(b[sortKey]));
-  }
-  moleculeList.innerHTML = categories.map((group) => {
-    const open = query || behaviour || group.name === "Yours" || catalogSource === "yours";
-    return `<details ${open ? "open" : ""}>
-      <summary>${esc(group.name)} <span class="hint">${group.entries.length}</span></summary>
-      <ul class="catalog-items">${group.entries.map((entry) => `<li>
-        <button type="button" data-choose="${esc(entry.choice)}">
-          <strong>${esc(entry.title)}</strong>
-          <span>${esc(entry.formula)}</span>
-        </button>
-      </li>`).join("")}</ul>
-    </details>`;
-  }).join("") || `<p class="hint">No molecules match. Save one from the assay, or clear the filters.</p>`;
-}
-
-function meter(field, label, vector, baseline) {
-  const value = vector[field];
-  const width = clamp(value, 0, 100);
-  const delta = baseline && baseline[field] !== value
-    ? ` <span class="delta">baseline ${baseline[field]}</span>`
-    : "";
-  return `<div class="meter">
-    <div class="meter-top">
-      <span class="meter-name">${esc(label)}</span>
-      <span class="meter-val" data-field="${field}">${value} · ${band(Math.min(value, 100))}${delta}</span>
-    </div>
-    <div class="track"><div class="fill" style="width: ${width}%"></div></div>
-  </div>`;
 }
 
 function renderReadout() {
@@ -404,38 +265,9 @@ function renderReadout() {
     return;
   }
 
-  const elemental = result.composition.length === 1;
   readout.classList.remove("failure");
   summary.dataset.status = "inside";
-  const env = result.environment;
-  const posted = `<p class="posted">
-      <span>Posted <b id="posted-temperature">${Math.round(env.temperature)}</b> K</span>
-      <span><b id="posted-pressure">${esc(formatPressure(env.pressure).replace(" bar", ""))}</b> bar</span>
-      <span>electromagnetic <b id="posted-electromagnetic">${env.electromagnetic.toFixed(2)}</b></span>
-      <span>mass scale <b id="posted-mass">${env.massScale.toFixed(2)}</b></span>
-    </p>`;
-  const formulaLine = result.composition.map((row) => {
-    const element = ELEMENTS_BY_ID[row.elementId];
-    return `${esc(element.name)}${row.count > 1 ? `<sub>${subscript(row.count)}</sub>` : ""}`;
-  }).join(" · ");
-  const equilibrium = `<p class="verdict ok">${esc(subject.phase)} · E ${esc(subject.energyText)} · occupancy ${esc(subject.occupancyText)}</p>`;
-  if (elemental) {
-    const element = ELEMENTS_BY_ID[result.composition[0].elementId];
-    assayBody.innerHTML = `<p class="formula">${formulaLine}</p>
-      <p class="position">${esc(element.epithet)}. ${esc(element.memorable)}</p>
-      ${posted}
-      ${equilibrium}
-      <p class="flat">${esc(element.job)}</p>`;
-    return;
-  }
-  const vectorBlock = result.vector
-    ? `<div class="group"><h3>Character</h3>${VECTOR_FIELDS.map(([field, label]) => meter(field, label, result.vector, result.baseline)).join("")}</div>`
-    : "";
-  assayBody.innerHTML = `<p class="formula">${formulaLine}</p>
-    ${posted}
-    ${equilibrium}
-    ${vectorBlock}
-    ${notesBlock(result.notes)}`;
+  assayBody.innerHTML = assayBodyHtml(result, subject);
 }
 
 function syncPreview(solution, environment) {
@@ -573,11 +405,6 @@ function paintCharges() {
     const index = Number(select.dataset.charge);
     if (document.activeElement !== select && select.value !== charges[index].choice) select.value = charges[index].choice;
   }
-}
-
-function notesBlock(notes) {
-  if (!notes.length) return "";
-  return `<div class="group"><h3>Behaviour</h3><ul class="notes">${notes.map((note) => `<li>${esc(note)}</li>`).join("")}</ul></div>`;
 }
 
 palette.addEventListener("click", (event) => {
