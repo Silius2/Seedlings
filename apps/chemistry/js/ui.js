@@ -3,6 +3,8 @@ import {
   ELEMENTS_BY_ID,
   FAMILIES,
   FAMILY_ORDER,
+  KIND_ORDER,
+  MOLECULE_KINDS,
   SHARED_MOLECULES,
   TABLE_SEATS,
   VECTOR_FIELDS,
@@ -20,6 +22,7 @@ const PRIVATE_KEY = "seedlings-chemistry-private";
 const palette = document.querySelector("#palette");
 const moleculeSearch = document.querySelector("#molecule-search");
 const moleculeFamily = document.querySelector("#molecule-family");
+const moleculeKind = document.querySelector("#molecule-kind");
 const moleculeSort = document.querySelector("#molecule-sort");
 const moleculeList = document.querySelector("#molecule-list");
 let catalogSource = "all";
@@ -278,7 +281,8 @@ function catalogEntries() {
       text: `${molecule.name} ${formula} ${molecule.notes.join(" ")}`,
       source: "shared",
       family,
-      category: FAMILIES[family]?.name || "Shared",
+      kind: molecule.category,
+      category: MOLECULE_KINDS[molecule.category] || "Shared",
     };
   });
   return [...saved, ...shared];
@@ -287,10 +291,12 @@ function catalogEntries() {
 function renderCatalog() {
   const query = moleculeSearch.value.trim().toLowerCase();
   const family = moleculeFamily.value;
+  const kind = moleculeKind.value;
   const sortKey = moleculeSort.value === "formula" ? "formula" : "title";
   const entries = catalogEntries().filter((entry) => {
     if (catalogSource !== "all" && entry.source !== catalogSource) return false;
     if (family && entry.family !== family) return false;
+    if (kind && entry.kind !== kind) return false;
     return !query || entry.text.toLowerCase().includes(query);
   });
   const categories = [];
@@ -302,13 +308,13 @@ function renderCatalog() {
     }
     group.entries.push(entry);
   }
-  const order = ["Yours", ...FAMILY_ORDER.map((id) => FAMILIES[id].name)];
+  const order = ["Yours", ...KIND_ORDER.map((id) => MOLECULE_KINDS[id])];
   categories.sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name));
   for (const group of categories) {
     group.entries.sort((a, b) => a[sortKey].localeCompare(b[sortKey]));
   }
   moleculeList.innerHTML = categories.map((group) => {
-    const open = query || family || group.name === "Yours" || catalogSource === "yours";
+    const open = query || family || kind || group.name === "Yours" || catalogSource === "yours";
     return `<details ${open ? "open" : ""}>
       <summary>${esc(group.name)} <span class="hint">${group.entries.length}</span></summary>
       <ul class="catalog-items">${group.entries.map((entry) => `<li>
@@ -593,6 +599,10 @@ moleculeFamily.addEventListener("change", () => {
   renderCatalog();
 });
 
+moleculeKind.addEventListener("change", () => {
+  renderCatalog();
+});
+
 moleculeSort.addEventListener("change", () => {
   renderCatalog();
 });
@@ -746,6 +756,7 @@ document.body.addEventListener("click", (event) => {
 
 buildPalette();
 moleculeFamily.insertAdjacentHTML("beforeend", FAMILY_ORDER.map((id) => `<option value="${id}">${esc(FAMILIES[id].name)}</option>`).join(""));
+moleculeKind.insertAdjacentHTML("beforeend", KIND_ORDER.map((id) => `<option value="${id}">${esc(MOLECULE_KINDS[id])}</option>`).join(""));
 renderCatalog();
 paintCharges();
 renderReadout();

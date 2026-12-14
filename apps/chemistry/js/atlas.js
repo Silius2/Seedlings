@@ -42,6 +42,33 @@ export const FAMILY_ORDER = Object.freeze([
   "exotic",
 ]);
 
+// Library headings. A kind is the shape the pot emits, not an element family.
+export const MOLECULE_KINDS = Object.freeze({
+  elemental: "Elemental",
+  ring: "Ring",
+  oxide: "Oxide",
+  nitride: "Nitride",
+  carbide: "Carbide",
+  salt: "Salt",
+  alloy: "Alloy",
+  ceramic: "Ceramic",
+  solvent: "Solvent",
+  cell: "Cell",
+});
+
+export const KIND_ORDER = Object.freeze([
+  "elemental",
+  "ring",
+  "oxide",
+  "nitride",
+  "carbide",
+  "salt",
+  "alloy",
+  "ceramic",
+  "solvent",
+  "cell",
+]);
+
 // Closed vocabulary, Q-CHEM-12. Open strings are rejected by the simulator.
 export const CONTAINMENT_ORDER = Object.freeze([
   "pressure_rated",
@@ -178,7 +205,7 @@ export const ELEMENTS = Object.freeze([
     name: "Plumbite",
     epithet: "the ballast",
     family: "structural",
-    memorable: "The metal exists on its own. One Siltex makes Weight glass.",
+    memorable: "One Siltex makes Weight glass. Three with four Umbral make Heavy alloy.",
     job: "Gyro mass, radiation mass, damping.",
     nativeId: "mol_plumbite_native",
     phase: "solid",
@@ -200,7 +227,7 @@ export const ELEMENTS = Object.freeze([
     name: "Carbex",
     epithet: "the chain",
     family: "structural",
-    memorable: "The network solid exists on its own. With Ferron it is Hullbond. With Pyron it is Carbex dioxide, one Carbex and two Pyron.",
+    memorable: "Charged alone it settles as Carbex ring. With Ferron it is Hullbond. With Pyron it is Carbex dioxide, one Carbex and two Pyron.",
     job: "Composites, gaskets, organic backbone.",
     nativeId: "mol_carbex_native",
     phase: "solid",
@@ -376,7 +403,7 @@ export const ELEMENTS = Object.freeze([
     name: "Bindor",
     epithet: "the matchmaker",
     family: "reactive",
-    memorable: "The solid exists on its own. With Auric it is Tracebind. With Voltis it is Match cell. One Fulmin makes Bindor nitride.",
+    memorable: "With Auric it is Tracebind. With Voltis it is Match cell. One Fulmin makes Bindor nitride. Two with three Pyron make Bindor shell.",
     job: "Catalysts. Discovery bait.",
     nativeId: "mol_bindor_native",
     phase: "solid",
@@ -677,9 +704,49 @@ function seat(id, spot, period, column, gloss) {
   return Object.freeze({ id, spot, period, column, gloss, transition: column >= 3 && column <= 6 });
 }
 
+const KIND_BY_ID = Object.freeze({
+  mol_hullbond: "carbide",
+  mol_sparlight: "carbide",
+  mol_heattile: "ceramic",
+  mol_dielectric: "cell",
+  mol_cellsalt: "cell",
+  mol_crackdust: "nitride",
+  mol_etchbath: "solvent",
+  mol_aetherwire: "alloy",
+  mol_tracebind: "alloy",
+  mol_hydrol2: "elemental",
+  mol_fulmin2: "elemental",
+  mol_pyron2: "elemental",
+  mol_halex2: "elemental",
+  mol_water: "solvent",
+  mol_carbex_dioxide: "oxide",
+  mol_silica: "oxide",
+  mol_ferron_oxide: "oxide",
+  mol_galvan_halide: "salt",
+  mol_lattis_halide: "salt",
+  mol_thermis_halide: "salt",
+  mol_matchcell: "cell",
+  mol_cuprel_halide: "salt",
+  mol_argel_halide: "salt",
+  mol_ferron_halide: "salt",
+  mol_velin_oxide: "oxide",
+  mol_cromis_oxide: "oxide",
+  mol_refrax_glaze: "oxide",
+  mol_velin_halide: "salt",
+  mol_cromis_halide: "salt",
+  mol_refrax_halide: "salt",
+  mol_weightglass: "ceramic",
+  mol_darkglaze: "ceramic",
+  mol_gildsalt: "salt",
+  mol_thermis_scale: "oxide",
+  mol_bindor_nitride: "nitride",
+});
+
 function molecule(spec) {
+  const category = spec.category || KIND_BY_ID[spec.id];
   return Object.freeze({
     ...spec,
+    category,
     counts: Object.freeze({ ...spec.counts }),
     envelope: Object.freeze({ ...spec.envelope }),
     containment: Object.freeze([...spec.containment]),
@@ -687,6 +754,45 @@ function molecule(spec) {
     notes: Object.freeze([...spec.notes]),
     reactions: Object.freeze([...(spec.reactions || [])]),
   });
+}
+
+const GRAPH_FIELDS = Object.freeze([
+  "density",
+  "structural_strength",
+  "heat_resistance",
+  "thermal_conductivity",
+  "electrical_conductivity",
+  "electrical_storage",
+  "chemical_reactivity",
+  "explosive_behaviour",
+  "toxicity",
+]);
+
+// A listed complex graph. The counts are a valence or charge formula the pot
+// already emits. The numbers are the dominant element's, and the assay
+// replaces them from the bond graph.
+function namedGraph(spec) {
+  const ids = Object.keys(spec.counts).sort((a, b) => spec.counts[b] - spec.counts[a] || a.localeCompare(b));
+  const base = ELEMENTS_BY_ID[ids[0]];
+  const hazards = [];
+  const containment = [];
+  for (const id of ids) {
+    for (const token of ELEMENTS_BY_ID[id].hazards) {
+      if (!hazards.includes(token)) hazards.push(token);
+    }
+    for (const token of ELEMENTS_BY_ID[id].containment) {
+      if (token !== "extra_table" && !containment.includes(token)) containment.push(token);
+    }
+  }
+  const filled = {
+    phase: "solid",
+    envelope: { tMin: 5, tMax: base.envelope.tMax, pMin: 0, pMax: Math.max(80, base.envelope.pMax) },
+    containment,
+    hazards,
+    reactions: [],
+  };
+  for (const key of GRAPH_FIELDS) filled[key] = base[key];
+  return molecule({ ...filled, ...spec });
 }
 
 // Illustrative shared molecules (chemistry.md §4.2). Stoichiometry is a bench
@@ -1414,6 +1520,110 @@ export const SHARED_MOLECULES = Object.freeze([
     reactions: [],
     notes: ["One Bindor and one Fulmin. A hard nitride. The name attaches when that bond is in the pot."],
   }),
+  namedGraph({
+    id: "mol_carbex_ring",
+    name: "Carbex ring",
+    category: "ring",
+    counts: { el_carbex: 6 },
+    phase: "solid",
+    notes: ["Six Carbex close into a ring. Carbex charged alone settles as this ring."],
+  }),
+  namedGraph({
+    id: "mol_bindor_shell",
+    name: "Bindor shell",
+    category: "oxide",
+    counts: { el_bindor: 2, el_pyron: 3 },
+    phase: "solid",
+    notes: ["Two Bindor and three Pyron. Six bonds close both shells. The name attaches when that graph is in the pot."],
+  }),
+  namedGraph({
+    id: "mol_shade_oxide",
+    name: "Shade oxide",
+    category: "oxide",
+    counts: { el_umbral: 2, el_pyron: 3 },
+    phase: "solid",
+    notes: ["Two Umbral and three Pyron. The valence oxide. The name attaches when that graph is in the pot."],
+  }),
+  namedGraph({
+    id: "mol_pane_oxide",
+    name: "Pane oxide",
+    category: "oxide",
+    counts: { el_vitrin: 2, el_pyron: 3 },
+    phase: "solid",
+    notes: ["Two Vitrin and three Pyron. A glassy oxide cluster. The name attaches when that graph is in the pot."],
+  }),
+  namedGraph({
+    id: "mol_caustic_oxide",
+    name: "Caustic oxide",
+    category: "oxide",
+    counts: { el_caustis: 1, el_pyron: 3 },
+    phase: "gas",
+    notes: ["One Caustis and three Pyron. The small molecular oxide. The name attaches when that graph is in the pot."],
+  }),
+  namedGraph({
+    id: "mol_velin_nitride",
+    name: "Velin nitride",
+    category: "nitride",
+    counts: { el_velin: 3, el_fulmin: 4 },
+    phase: "solid",
+    notes: ["Three Velin and four Fulmin. A tetrahedral nitride. The name attaches when that graph is in the pot."],
+  }),
+  namedGraph({
+    id: "mol_ferron_nitride",
+    name: "Ferron nitride",
+    category: "nitride",
+    counts: { el_ferron: 3, el_fulmin: 2 },
+    phase: "solid",
+    notes: ["Three Ferron and two Fulmin. The valence nitride. The name attaches when that graph is in the pot."],
+  }),
+  namedGraph({
+    id: "mol_thermis_nitride",
+    name: "Thermis nitride",
+    category: "nitride",
+    counts: { el_thermis: 3, el_fulmin: 2 },
+    phase: "solid",
+    notes: ["Three Thermis and two Fulmin. The valence nitride. The name attaches when that graph is in the pot."],
+  }),
+  namedGraph({
+    id: "mol_galvan_nitride",
+    name: "Galvan nitride",
+    category: "nitride",
+    counts: { el_galvan: 3, el_fulmin: 1 },
+    phase: "solid",
+    notes: ["Three Galvan and one Fulmin. The charge-balanced nitride. The name attaches when that graph is in the pot."],
+  }),
+  namedGraph({
+    id: "mol_cromis_carbide",
+    name: "Cromis carbide",
+    category: "carbide",
+    counts: { el_cromis: 4, el_carbex: 3 },
+    phase: "solid",
+    notes: ["Four Cromis and three Carbex. A tetrahedral carbide. The name attaches when that graph is in the pot."],
+  }),
+  namedGraph({
+    id: "mol_shade_carbide",
+    name: "Shade carbide",
+    category: "carbide",
+    counts: { el_umbral: 4, el_carbex: 3 },
+    phase: "solid",
+    notes: ["Four Umbral and three Carbex. A tetrahedral carbide. The name attaches when that graph is in the pot."],
+  }),
+  namedGraph({
+    id: "mol_bindor_carbide",
+    name: "Bindor carbide",
+    category: "carbide",
+    counts: { el_bindor: 4, el_carbex: 3 },
+    phase: "solid",
+    notes: ["Four Bindor and three Carbex. A tetrahedral carbide. The name attaches when that graph is in the pot."],
+  }),
+  namedGraph({
+    id: "mol_heavy_alloy",
+    name: "Heavy alloy",
+    category: "alloy",
+    counts: { el_plumbite: 3, el_umbral: 4 },
+    phase: "solid",
+    notes: ["Three Plumbite and four Umbral. The metallic valence alloy. The name attaches when that graph is in the pot."],
+  }),
 ]);
 
 export const SHARED_BY_ID = Object.freeze(
@@ -1439,6 +1649,11 @@ const seenCells = new Set();
 for (const item of ELEMENTS) {
   if (!familyIds.has(item.family)) {
     throw new Error(`${item.id} has a family outside the six.`);
+  }
+}
+for (const item of SHARED_MOLECULES) {
+  if (!MOLECULE_KINDS[item.category]) {
+    throw new Error(`${item.id} has no molecule kind.`);
   }
 }
 for (const place of TABLE_SEATS) {
