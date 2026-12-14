@@ -239,8 +239,21 @@ select:focus-visible {
   gap: 8px;
 }
 
+.title-row h2 {
+  margin-right: auto;
+}
+
+.panel.collapsed > :not(.panel-head) {
+  display: none;
+}
+
+.fold {
+  margin-left: 0;
+}
+
 #clear,
 .reset,
+.fold,
 .remove,
 .stepper button {
   background: transparent;
@@ -253,6 +266,7 @@ select:focus-visible {
 
 #clear:hover,
 .reset:hover,
+.fold:hover,
 .remove:hover,
 .stepper button:hover { color: var(--ink); border-color: var(--copper); }
 
@@ -468,8 +482,7 @@ input[type="range"] {
   gap: 10px;
   align-items: baseline;
 }
-.meter-name { display: flex; flex-direction: column; min-width: 0; }
-.meter-top code { color: #6b4b32; }
+.meter-name { display: block; min-width: 0; }
 .meter-val {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -634,6 +647,63 @@ input[type="range"] {
   font-size: 1.05rem;
   line-height: 1.45;
   white-space: pre-line;
+}
+
+.stoich,
+.balance {
+  width: 100%;
+  margin-top: 10px;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+}
+
+.stoich caption,
+.balance caption,
+.structure h3 {
+  caption-side: top;
+  text-align: left;
+  margin: 0 0 4px;
+  font-size: 0.74rem;
+  font-weight: 650;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--copper);
+}
+
+.stoich th,
+.stoich td,
+.balance th,
+.balance td {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: baseline;
+}
+
+.stoich th,
+.balance th {
+  color: var(--hint);
+  font-weight: 600;
+}
+
+.stoich .num,
+.balance .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.structure {
+  margin-top: 8px;
+}
+
+.structure ul {
+  max-height: 9rem;
+  overflow: auto;
+  margin: 0;
+  padding-left: 1.15rem;
+}
+
+.structure li {
+  margin: 2px 0;
 }
 
 .filter-block {

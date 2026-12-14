@@ -12,7 +12,7 @@
       <header class="top">
         <p class="eyebrow">Seedlings · Chemistry</p>
         <h1>Bench</h1>
-        <p class="lede">Click an element to charge the preview. Known molecules are listed beside it. Post temperature, pressure, and a regional constant, then read the assay of the molecule you select.</p>
+        <p class="lede">Click an element to charge the preview. The bench draws the bond graph: click a bond to remove it, or two atoms to add one. Known molecules stay a search, and a name appears only after the bonds exist. Windows fold shut. The periodic table starts folded.</p>
       </header>
 
       <main class="bench">
@@ -23,17 +23,20 @@
             <div class="title-row">
               <h2 id="preview-title">Chemical preview</h2>
               <button type="button" id="reset-preview" class="reset">Reset</button>
+              <button type="button" class="fold" data-fold="preview" aria-expanded="true" aria-controls="preview">Hide</button>
             </div>
             <p id="preview-shape" class="hint">Click an element to add it.</p>
           </div>
           <div id="charges" class="charges"></div>
           <div id="solution" class="solution" aria-live="polite">
             <p id="solution-formula" class="solution-formula">Click an element to add it.</p>
+            <div id="stoichiometry"></div>
           </div>
           <div class="stage">
             <canvas id="preview-canvas" aria-label="Three-dimensional molecules in the solution"></canvas>
             <p id="preview-tip" class="preview-tip" hidden></p>
           </div>
+          <div id="structure" class="structure"></div>
           <div class="preview-meta">
             <ul class="bond-key" aria-label="Bond colours">
               <li><i class="swatch single"></i>Covalent single</li>
@@ -44,14 +47,15 @@
             </ul>
             <p id="preview-length" class="hint" hidden></p>
           </div>
-          <p class="hint">Hold and drag a molecule to turn that one. Click it to assay it. Hover a bond to read its type. The view fits when a molecule is added or removed. Bond length follows the electromagnetic pin.</p>
+            <p class="hint">Hold and drag a molecule to turn it. Click a bond to remove it. Click two atoms to add one. Hover a bond to read its order and occupancy. The view fits when a molecule is added or removed.</p>
         </section>
 
         <section id="assembly" class="panel" aria-labelledby="assembly-title">
-          <div class="panel-head">
+          <div class="panel-head title-row">
             <h2 id="assembly-title">Molecule</h2>
+            <button type="button" class="fold" data-fold="assembly" aria-expanded="true" aria-controls="assembly">Hide</button>
           </div>
-          <p class="hint">Molecules you already know. Choose one to charge the preview. Assemble a new one by clicking the table.</p>
+          <p class="hint">Molecules you already know. Choose one to charge the preview. Assemble a new one by clicking the table. Each heading is the strongest assay attribute at 290 K, 1 bar, and pin 1.</p>
           <label class="field">
             <span>Search</span>
             <input id="molecule-search" type="search" placeholder="Name, formula, or description" autocomplete="off">
@@ -63,9 +67,9 @@
               <button type="button" data-source="shared" aria-pressed="false">Shared</button>
             </div>
             <label class="field">
-              <span>Family</span>
-              <select id="molecule-family">
-                <option value="">Any family</option>
+              <span>Behaviour</span>
+              <select id="molecule-behaviour">
+                <option value="">Any behaviour</option>
               </select>
             </label>
             <label class="field">
@@ -82,8 +86,9 @@
         <section id="environment" class="panel" aria-labelledby="environment-title">
           <div class="panel-head">
             <div class="title-row">
-              <h2 id="environment-title">Posted environment</h2>
+              <h2 id="environment-title">Conditions</h2>
               <button type="button" id="reset-environment" class="reset">Reset</button>
+              <button type="button" class="fold" data-fold="environment" aria-expanded="true" aria-controls="environment">Hide</button>
             </div>
           </div>
 
@@ -96,7 +101,7 @@
               </span>
             </div>
             <input id="temperature" type="range" min="0" max="2400" step="1" value="290" aria-label="Temperature slider">
-            <p class="hint">Envelope axis. Flat vector inside the range, listed failure outside. Bench kelvin.</p>
+            <p class="hint">Occupancy of a bond follows exp(−E/T). Heat lowers it for every bond the same way. There is no cutoff.</p>
           </div>
 
           <div class="control">
@@ -108,7 +113,7 @@
               </span>
             </div>
             <input id="pressure" type="range" min="0" max="1000" step="1" value="500" aria-label="Pressure slider">
-            <p class="hint">Envelope axis. Same rule, no curve. Bench bar.</p>
+            <p class="hint">Shifts the phase threshold of every substance by the same pressure factor.</p>
           </div>
 
           <div class="control">
@@ -120,7 +125,7 @@
               </span>
             </div>
             <input id="electromagnetic" type="range" min="25" max="250" step="1" value="100" aria-label="Electromagnetic interaction slider">
-            <p class="hint">Stub pin for charge, bonding, and reactivity. It shortens or lengthens the bonds in the preview. Not an envelope axis.</p>
+            <p class="hint">Multiplies every bond energy, so a stronger pin holds the same bond at a higher temperature. It also shortens the bonds in the drawing.</p>
           </div>
 
           <div class="control">
@@ -132,7 +137,7 @@
               </span>
             </div>
             <input id="mass" type="range" min="50" max="200" step="1" value="100" aria-label="Mass scale slider">
-            <p class="hint">Regional pin. Stub: multiplies density only. Not defined by the atlas.</p>
+            <p class="hint">Does not enter the equilibrium. It scales density only.</p>
           </div>
 
           <ul class="unused">
@@ -142,7 +147,10 @@
         </section>
 
         <section id="readout" class="panel slip" aria-labelledby="readout-title">
-          <h2 id="readout-title">Assay</h2>
+          <div class="panel-head title-row">
+            <h2 id="readout-title">Assay</h2>
+            <button type="button" class="fold" data-fold="readout" aria-expanded="true" aria-controls="readout">Hide</button>
+          </div>
           <p id="live-summary" class="summary" aria-live="polite">Select a molecule to post an assay.</p>
           <div id="assay-body"></div>
           <form id="save-molecule" class="save-molecule">

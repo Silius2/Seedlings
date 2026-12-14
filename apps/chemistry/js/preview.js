@@ -1,5 +1,6 @@
 // Several molecules in one view. They stay still until dragged.
-// A drag turns only the molecule under the pointer. A click selects it.
+// A drag turns only the molecule under the pointer.
+// A click on a bond removes it. A click on two atoms adds one.
 // The camera fits when a molecule is added or removed. There is no scroll zoom.
 
 const FAMILY_COLOR = {
@@ -74,10 +75,12 @@ export function mountPreview(canvas, tip, onPick) {
       const span = spanOf(molecule);
       if (!scales.has(molecule.key)) scales.set(molecule.key, (Math.min(cell.w, cell.h) * 0.26) / span);
       const scale = scales.get(molecule.key);
-      const placed = molecule.atoms.map((atom) => {
+      const placed = molecule.atoms.map((atom, atomIndex) => {
         const p = project(atom.x, atom.y, atom.z, spin);
         return {
           ...atom,
+          index: atomIndex,
+          armed: molecule.armedIndex === atomIndex,
           sx: cell.cx + p.x * scale,
           sy: cell.cy - p.y * scale,
           depth: p.z,
@@ -86,20 +89,26 @@ export function mountPreview(canvas, tip, onPick) {
         };
       });
       atoms.push(...placed);
-      for (const bond of molecule.bonds) {
+      const pushBond = (bond, ghost) => {
         const from = placed[bond.i];
         const to = placed[bond.j];
+        const shift = ghost ? 18 : 0;
         bonds.push({
           ...bond,
-          ax: from.sx,
-          ay: from.sy,
-          bx: to.sx,
-          by: to.sy,
+          ax: from.sx + shift,
+          ay: from.sy + shift * 0.65,
+          bx: to.sx + shift,
+          by: to.sy + shift * 0.65,
           fromR: from.sr,
           toR: to.sr,
-          depth: (from.depth + to.depth) / 2,
+          depth: (from.depth + to.depth) / 2 + (ghost ? 0.2 : 0),
           molecule: index,
+          ghost,
         });
+      };
+      for (const bond of molecule.bonds) pushBond(bond, false);
+      if (molecule.lattice) {
+        for (const bond of molecule.bonds) pushBond(bond, true);
       }
       let bottom = -Infinity;
       for (const atom of placed) bottom = Math.max(bottom, atom.sy + atom.sr);
@@ -112,7 +121,7 @@ export function mountPreview(canvas, tip, onPick) {
         w: cell.w,
         h: cell.h,
         labelY: bottom + 4,
-        label: molecule.label,
+        label: molecule.lattice ? `${molecule.label} lattice` : molecule.label,
         massText: molecule.massText,
         selected: Boolean(molecule.selected),
       });
@@ -152,7 +161,8 @@ export function mountPreview(canvas, tip, onPick) {
     const strands = bond.order === 3 ? [-3.6, 0, 3.6] : bond.order === 2 ? [-2.6, 2.6] : [0];
     ctx.lineCap = "round";
     ctx.strokeStyle = color;
-    ctx.globalAlpha = active ? 1 : 0.95;
+    ctx.globalAlpha = bond.ghost ? 0.38 : active ? 1 : 0.95;
+    ctx.setLineDash(bond.ghost ? [4, 4] : []);
     for (const offset of strands) {
       ctx.lineWidth = active ? 4.5 : bond.kind === "metallic" ? 3.6 : 2.8;
       ctx.beginPath();
@@ -160,6 +170,7 @@ export function mountPreview(canvas, tip, onPick) {
       ctx.lineTo(bond.ax + ux * end + ox * offset, bond.ay + uy * end + oy * offset);
       ctx.stroke();
     }
+    ctx.setLineDash([]);
     ctx.globalAlpha = 1;
   }
 
@@ -174,9 +185,9 @@ export function mountPreview(canvas, tip, onPick) {
     ctx.fillStyle = gradient;
     ctx.arc(atom.sx, atom.sy, r, 0, Math.PI * 2);
     ctx.fill();
-    if (active) {
-      ctx.lineWidth = 1.5;
-      ctx.strokeStyle = "#f4ecdc";
+    if (active || atom.armed) {
+      ctx.lineWidth = atom.armed ? 2.5 : 1.5;
+      ctx.strokeStyle = atom.armed ? "#e7c27a" : "#f4ecdc";
       ctx.stroke();
     }
     ctx.fillStyle = "#1a120e";
@@ -213,9 +224,18 @@ export function mountPreview(canvas, tip, onPick) {
     lastY = event.clientY;
     if (dragging) canvas.setPointerCapture(event.pointerId);
   });
-  canvas.addEventListener("pointerup", () => {
+  canvas.addEventListener("pointerup", (event) => {
     if (dragging && dragDistance < 5 && dragIndex >= 0 && molecules[dragIndex] && onPick) {
-      onPick(molecules[dragIndex].key);
+      const rect = canvas.getBoundingClientRect();
+      const target = hit(event.clientX - rect.left, event.clientY - rect.top);
+      const key = molecules[dragIndex].key;
+      if (target && target.label && !target.ghost && target.molecule === dragIndex) {
+        onPick({ key, action: "remove", i: target.i, j: target.j });
+      } else if (target && target.name && target.molecule === dragIndex) {
+        onPick({ key, action: "atom", index: target.index });
+      } else {
+        onPick({ key, action: "assay" });
+      }
     }
     dragging = false;
     dragIndex = -1;
@@ -238,7 +258,11 @@ export function mountPreview(canvas, tip, onPick) {
       return;
     }
     hover = hit(x, y);
-    if (hover && hover.label) showTip(hover.label, x, y);
+    if (hover && hover.ghost) hideTip();
+    else if (hover && hover.label) {
+      const occupancy = Number.isFinite(hover.occupancy) ? ` · occupancy ${hover.occupancy.toFixed(2)}` : "";
+      showTip(`${hover.label} · order ${hover.order}${occupancy}`, x, y);
+    }
     else if (hover && hover.name) showTip(hover.name, x, y);
     else hideTip();
     frame();
@@ -252,20 +276,20 @@ export function mountPreview(canvas, tip, onPick) {
   });
 
   function hit(x, y) {
+    for (const atom of projected.atoms) {
+      if (Math.hypot(x - atom.sx, y - atom.sy) <= atom.sr + 2) return atom;
+    }
     let best = null;
     let bestDist = 10;
     for (const bond of projected.bonds) {
+      if (bond.ghost) continue;
       const dist = distanceToSegment(x, y, bond.ax, bond.ay, bond.bx, bond.by);
       if (dist < bestDist) {
         bestDist = dist;
         best = bond;
       }
     }
-    if (best) return best;
-    for (const atom of projected.atoms) {
-      if (Math.hypot(x - atom.sx, y - atom.sy) <= atom.sr + 2) return atom;
-    }
-    return null;
+    return best;
   }
 
   function showTip(text, x, y) {

@@ -1,23 +1,11 @@
-// One pot. Every charge is atoms. The name list does not decide what forms.
-// A known name is applied afterwards, when the counts match.
-//
-// Bonds come from the same rules as the preview. Ionic pairs take the
-// charge-balanced counts. Other pairs are equimolar, or a valence ratio of
-// 1 or 2. Each bond has a strength. A polar bond is strong in the cold and
-// lets go as the pot heats; a less polar bond declines more slowly. Atoms
-// are shared across the bonds that are still close in strength, so a hotter
-// posting lets Bindor take Voltis off Cell salt and free some Halex.
-//
-// Leftover dimer-formers pair. Leftover metals make one equimolar alloy.
-// Plumbite, Umbral, and Ferron still have two arrangements: Quiet mass, or
-// Dense plate at or above 700 K and 50 bar. Aether wire is the cold name of
-// the Aetherine–Cuprel alloy, and only at or below 78 K.
-//
-// Stronger electromagnetic interaction and higher pressure hold a bond a
-// little further. Atomic masses are the real analogues, with Hydrol as 1.
+// One pot. Products are a fixed function of the charged formulas, temperature,
+// pressure, and the electromagnetic pin. Mass scale does not enter.
+// Atoms link into a bond graph while valence remains, lowest energy first.
+// Occupancy of a bond is 1 / (1 + exp(E/T)), and the pin multiplies E.
+// Names are applied after that graph exists. Listing never decides the pot.
 
 import { ELEMENTS_BY_ID, SHARED_BY_ID, SHARED_MOLECULES } from "./atlas.js";
-import { cohesion, pairRecipe } from "./geometry.js";
+import { buildGeometry, graphSignature, pairRecipe, pressureFactor } from "./geometry.js";
 
 const ATOM = Object.freeze({
   el_hydrol: Object.freeze({ mass: 1, state: "dimer", split: 3200 }),
@@ -47,8 +35,6 @@ const ATOM = Object.freeze({
 });
 
 const SUBSCRIPT = ["₀", "₁", "₂", "₃", "₄", "₅", "₆", "₇", "₈", "₉"];
-const AETHER_COLD = 78;
-const SHARE = 4;
 
 function subscript(value) {
   return String(value).replace(/\d/g, (digit) => SUBSCRIPT[digit]);
@@ -130,48 +116,16 @@ function sameCounts(expected, actual) {
   return true;
 }
 
-function bondLimit(split, environment) {
-  const em = Math.min(2.5, Math.max(0.25, Number(environment.electromagnetic) || 1));
-  const pressure = Math.max(0.01, Number(environment.pressure) || 1);
-  const pressureFactor = 1 + 0.08 * Math.log10(pressure);
-  const emFactor = 0.82 + 0.18 * em;
-  return split * pressureFactor * emFactor;
-}
-
-function postedTemperature(environment) {
-  const temperature = Number(environment.temperature);
-  return Number.isFinite(temperature) ? temperature : 290;
-}
-
-function bondScore(recipe, environment) {
-  const polar = recipe.kind === "ionic";
-  const base = polar ? 900 + recipe.energy * 160 : 1900 + recipe.energy * 280;
-  const ceiling = bondLimit(base, environment);
-  const temperature = postedTemperature(environment);
-  if (temperature >= ceiling) return 0;
-  return recipe.energy * recipe.energy * (1 - temperature / ceiling);
-}
-
 function knownName(counts) {
   const found = SHARED_MOLECULES.find((molecule) => sameCounts(molecule.counts, counts));
   return found ? found.name : "";
 }
 
-function labelCounts(counts, temperature) {
+function labelCounts(counts) {
   const named = knownName(counts);
-  if (named === "Aether wire" && Number.isFinite(temperature) && temperature > AETHER_COLD) {
-    return elementFormula(rowsOf(counts));
-  }
   if (named) return named;
   return elementFormula(rowsOf(counts));
 }
-
-// Dense plate and Quiet mass are the same atoms in two arrangements.
-// The posting alone decides. Forge heat is 700 K. High pressure is 50 bar.
-// Hot and pressed makes the plate. Hot and slack breaks it back apart.
-// In the cold, a charged plate stays a plate and charged feedstock stays feedstock.
-const FORGE_TEMPERATURE = 700;
-const FORGE_PRESSURE = 50;
 
 function compositionCounts(composition) {
   const counts = {};
@@ -179,12 +133,42 @@ function compositionCounts(composition) {
   return counts;
 }
 
-function isDensePlate(composition) {
-  const counts = compositionCounts(composition);
-  return counts.el_ferron === 2
-    && counts.el_plumbite === 2
-    && counts.el_umbral === 1
-    && Object.keys(counts).length === 3;
+function postedTemperature(environment) {
+  const temperature = Number(environment && environment.temperature);
+  return Number.isFinite(temperature) ? temperature : 290;
+}
+
+// One threshold per substance, at 1 bar, from its listed phase and density.
+// Pressure shifts it by the same factor for every substance.
+export function phasePoint(element) {
+  const density = Number(element && element.density) || 1;
+  if (!element) return 0;
+  if (element.phase === "gas") return 50 + density * 4;
+  if (element.phase === "liquid") return 320 + density * 2;
+  return 700 + density * 4;
+}
+
+export function phaseOf(counts, environment) {
+  const ids = Object.keys(counts || {}).filter((id) => counts[id] > 0 && ELEMENTS_BY_ID[id]);
+  if (ids.length === 0) return "";
+  let weight = 0;
+  let point = 0;
+  let anySolid = false;
+  let anyGas = false;
+  let anyLiquid = false;
+  for (const id of ids) {
+    const element = ELEMENTS_BY_ID[id];
+    const count = counts[id];
+    weight += count;
+    point += count * phasePoint(element);
+    if (element.phase === "solid") anySolid = true;
+    else if (element.phase === "gas") anyGas = true;
+    else anyLiquid = true;
+  }
+  const threshold = (point / weight) * pressureFactor(environment);
+  const below = postedTemperature(environment) < threshold;
+  if (below) return anySolid ? "solid" : "liquid";
+  return anySolid && !anyGas && !anyLiquid ? "liquid" : "gas";
 }
 
 function elementFormula(composition) {
@@ -195,83 +179,175 @@ function elementFormula(composition) {
     .join(" · ");
 }
 
-function platePhase(charges, assembledRows, environment) {
-  const temperature = Number(environment.temperature);
-  const pressure = Number(environment.pressure);
-  const hot = Number.isFinite(temperature) && temperature >= FORGE_TEMPERATURE;
-  const pressed = Number.isFinite(pressure) && pressure >= FORGE_PRESSURE;
-  if (hot && pressed) return "plate";
-  if (hot && !pressed) return "feedstock";
-  const charged = (charges || []).some((charge) => isDensePlate(compositionOf(charge.choice, assembledRows)));
-  return charged ? "plate" : "feedstock";
+function addBatch(batches, counts, moles) {
+  if (!(moles > 1e-12)) return;
+  const key = compositionKey(rowsOf(counts));
+  const existing = batches.get(key);
+  if (existing) existing.moles += moles;
+  else batches.set(key, { counts, moles });
 }
 
-function presentIds(pool) {
-  return Object.keys(pool).filter((id) => pool[id] > 1e-8).sort();
+function formatOccupancy(value) {
+  if (!Number.isFinite(value) || value < 0) return "0.00";
+  return Math.min(1, value).toFixed(2);
 }
 
-function candidateBonds(pool, posted) {
-  const ids = presentIds(pool);
-  const bonds = [];
-  for (let i = 0; i < ids.length; i += 1) {
-    for (let j = i + 1; j < ids.length; j += 1) {
+const GRAPH_NAMES = new Map();
+for (const molecule of SHARED_MOLECULES) {
+  const rows = Object.entries(molecule.counts).map(([elementId, count]) => ({
+    elementId,
+    count,
+    isotope: "common",
+  }));
+  const signature = graphSignature(buildGeometry(rows, { temperature: 290, pressure: 1, electromagnetic: 1 }));
+  if (signature && !GRAPH_NAMES.has(signature)) GRAPH_NAMES.set(signature, molecule.name);
+}
+
+export function knownGraphName(geometry) {
+  const signature = graphSignature(geometry);
+  return signature ? GRAPH_NAMES.get(signature) || "" : "";
+}
+
+function formatPlain(value) {
+  if (!Number.isFinite(value) || Math.abs(value) < 1e-6) return "0";
+  const abs = Math.abs(value);
+  if (abs >= 100) return String(Math.round(value));
+  if (abs >= 10) return String(Math.round(value * 10) / 10);
+  if (abs >= 0.01) return String(Math.round(value * 100) / 100);
+  return value.toFixed(Math.min(6, Math.ceil(-Math.log10(abs)) + 1));
+}
+
+function graphFacts(counts, posted) {
+  const rows = Object.entries(counts)
+    .filter(([, count]) => count > 0)
+    .map(([elementId, count]) => ({ elementId, count, isotope: "common" }));
+  const geometry = buildGeometry(rows, posted);
+  const t = Math.max(postedTemperature(posted), 1e-6);
+  const k = geometry.bonds.length ? -geometry.energy / t : 0;
+  return { geometry, k };
+}
+
+// One linear equilibrium. Variables are bare atoms and every linked graph
+// whose valence formula is in the pool, including carbon chains and rings.
+// The weight is the van't Hoff exponent, stabilization × pin / T.
+// Atom rows are equalities. Bland's rule keeps the pivots deterministic.
+function equilibrate(pool, posted) {
+  const ids = Object.keys(pool).filter((id) => pool[id] > 1e-12).sort();
+  const m = ids.length;
+  if (m === 0) return [];
+  const at = Object.fromEntries(ids.map((id, index) => [id, index]));
+  const species = ids.map((id) => ({
+    counts: { [id]: 1 },
+    score: 0,
+    k: 0,
+    geometry: null,
+    column: ids.map((other) => (other === id ? 1 : 0)),
+  }));
+  const seen = new Set(ids.map((id) => `${id}:1`));
+  function offer(counts) {
+    const key = Object.keys(counts).sort().map((id) => `${id}:${counts[id]}`).join("|");
+    if (seen.has(key)) return;
+    seen.add(key);
+    const facts = graphFacts(counts, posted);
+    if (!(facts.k > 0)) return;
+    const column = Array(m).fill(0);
+    for (const [id, count] of Object.entries(counts)) column[at[id]] = count;
+    species.push({
+      counts,
+      score: facts.geometry.energy,
+      k: facts.k,
+      geometry: facts.geometry,
+      column,
+    });
+  }
+  for (let i = 0; i < m; i += 1) {
+    for (let j = i; j < m; j += 1) {
       const recipe = pairRecipe(ids[i], ids[j]);
       if (!recipe) continue;
-      const score = bondScore(recipe, posted);
-      if (!(score > 0)) continue;
-      bonds.push({
-        counts: recipe.counts,
-        score,
-        claim: {},
-        key: [ids[i], ids[j]].join("|"),
-      });
+      offer(recipe.counts);
     }
   }
-  bonds.sort((a, b) => b.score - a.score || a.key.localeCompare(b.key));
-  return bonds;
+  if (ids.includes("el_carbex")) {
+    for (const count of [3, 4, 5, 6]) offer({ el_carbex: count });
+  }
+  const supply = ids.map((id) => pool[id]);
+  const amounts = maximizeConstant(species, supply);
+  const made = [];
+  for (let index = 0; index < species.length; index += 1) {
+    if (!(amounts[index] > 1e-9)) continue;
+    made.push({ ...species[index], moles: amounts[index] });
+  }
+  return made;
 }
 
-function assignClaims(pool, bonds) {
-  for (const id of presentIds(pool)) {
-    const options = bonds.filter((bond) => bond.counts[id]);
-    if (options.length === 0) continue;
-    const best = options[0].score;
-    const live = options.filter((bond) => bond.score * SHARE >= best);
-    const weight = live.reduce((sum, bond) => sum + bond.score, 0);
-    for (const bond of live) bond.claim[id] = (pool[id] * bond.score) / weight;
+function maximizeConstant(species, supply) {
+  const m = supply.length;
+  const n = species.length;
+  const basis = Array.from({ length: m }, (_, index) => index);
+  let inverse = Array.from({ length: m }, (_, row) => Array.from({ length: m }, (_, col) => (row === col ? 1 : 0)));
+  let basic = supply.slice();
+  const limit = n * m + m;
+  for (let step = 0; step < limit; step += 1) {
+    const price = Array(m).fill(0);
+    for (let row = 0; row < m; row += 1) {
+      const weight = species[basis[row]].k;
+      for (let col = 0; col < m; col += 1) price[col] += weight * inverse[row][col];
+    }
+    let entering = -1;
+    for (let index = 0; index < n; index += 1) {
+      if (basis.includes(index)) continue;
+      let reduced = species[index].k;
+      for (let col = 0; col < m; col += 1) reduced -= price[col] * species[index].column[col];
+      if (reduced > 1e-9) {
+        entering = index;
+        break;
+      }
+    }
+    if (entering < 0) break;
+    const direction = Array(m).fill(0);
+    for (let row = 0; row < m; row += 1) {
+      for (let col = 0; col < m; col += 1) direction[row] += inverse[row][col] * species[entering].column[col];
+    }
+    let leave = -1;
+    let ratio = Infinity;
+    let leaveIndex = Infinity;
+    for (let row = 0; row < m; row += 1) {
+      if (!(direction[row] > 1e-10)) continue;
+      const next = basic[row] / direction[row];
+      const marker = basis[row];
+      if (next < ratio - 1e-9 || (Math.abs(next - ratio) <= 1e-9 && marker < leaveIndex)) {
+        ratio = next;
+        leaveIndex = marker;
+        leave = row;
+      }
+    }
+    if (leave < 0) break;
+    const pivot = direction[leave];
+    const nextInverse = inverse.map((row) => row.slice());
+    for (let col = 0; col < m; col += 1) nextInverse[leave][col] = inverse[leave][col] / pivot;
+    for (let row = 0; row < m; row += 1) {
+      if (row === leave) continue;
+      const factor = direction[row];
+      for (let col = 0; col < m; col += 1) nextInverse[row][col] = inverse[row][col] - factor * nextInverse[leave][col];
+    }
+    inverse = nextInverse;
+    basis[leave] = entering;
+    basic = Array(m).fill(0);
+    for (let row = 0; row < m; row += 1) {
+      for (let col = 0; col < m; col += 1) basic[row] += inverse[row][col] * supply[col];
+      if (basic[row] < 0 && basic[row] > -1e-8) basic[row] = 0;
+    }
   }
-}
-
-function consumeBond(pool, bond, capped, batches) {
-  let units = Infinity;
-  for (const [id, coeff] of Object.entries(bond.counts)) {
-    let available = pool[id] || 0;
-    if (capped) available = Math.min(available, bond.claim[id] || 0);
-    units = Math.min(units, available / coeff);
-  }
-  if (!(units > 1e-8)) return;
-  for (const [id, coeff] of Object.entries(bond.counts)) {
-    pool[id] -= units * coeff;
-    if (pool[id] < 1e-8) pool[id] = 0;
-    if (capped) bond.claim[id] = Math.max(0, (bond.claim[id] || 0) - units * coeff);
-  }
-  const key = compositionKey(rowsOf(bond.counts));
-  const existing = batches.get(key);
-  if (existing) existing.moles += units;
-  else batches.set(key, { counts: bond.counts, moles: units });
-}
-
-function settleBonds(pool, posted, batches) {
-  const bonds = candidateBonds(pool, posted);
-  assignClaims(pool, bonds);
-  for (const bond of bonds) consumeBond(pool, bond, true, batches);
-  for (const bond of bonds) consumeBond(pool, bond, false, batches);
+  const amounts = Array(n).fill(0);
+  for (let row = 0; row < m; row += 1) amounts[basis[row]] = Math.max(0, basic[row]);
+  return amounts;
 }
 
 export function balanceSolution(charges, assembledRows, environment) {
   const posted = environment || {};
   const inputs = [];
-  const moles = {};
+  const pool = {};
+  const batches = new Map();
   for (const charge of charges || []) {
     const mass = Number(charge.mass);
     if (!(mass > 0)) continue;
@@ -280,95 +356,83 @@ export function balanceSolution(charges, assembledRows, environment) {
     const unitMass = molarMass(composition);
     const formulaMoles = (mass * 1000) / unitMass;
     const counts = compositionCounts(composition);
-    const name = knownName(counts) || elementFormula(composition);
-    const existing = inputs.find((input) => input.name === name);
-    if (existing) existing.mass += mass;
-    else inputs.push({ name, mass });
-    for (const row of composition) {
-      moles[row.elementId] = (moles[row.elementId] || 0) + formulaMoles * row.count;
+    const name = labelCounts(counts);
+    const phase = phaseOf(counts, posted);
+    const existing = inputs.find((input) => input.name === name && input.phase === phase);
+    if (existing) {
+      existing.mass += mass;
+      existing.moles += formulaMoles;
+    } else inputs.push({ name, mass, moles: formulaMoles, counts, phase });
+    for (const [elementId, count] of Object.entries(counts)) {
+      pool[elementId] = (pool[elementId] || 0) + formulaMoles * count;
     }
   }
-  if (inputs.length === 0) return { equations: [], products: [], plate: "" };
+  inputs.sort((a, b) => a.name.localeCompare(b.name) || b.moles - a.moles);
+  if (inputs.length === 0) return { equations: [], products: [], inputs: [], balance: [], balanceError: 0, plate: "" };
 
-  const relevant = (moles.el_plumbite || 0) > 0 && (moles.el_umbral || 0) > 0;
-  const phase = relevant ? platePhase(charges, assembledRows, posted) : "";
-  const batches = new Map();
-  const takePhase = (counts) => {
-    let amount = Infinity;
-    for (const [elementId, coeff] of Object.entries(counts)) {
-      amount = Math.min(amount, (moles[elementId] || 0) / coeff);
-    }
-    if (!(amount > 1e-9)) return;
-    for (const [elementId, coeff] of Object.entries(counts)) {
-      moles[elementId] -= amount * coeff;
-      if (moles[elementId] < 1e-8) moles[elementId] = 0;
-    }
-    batches.set(compositionKey(rowsOf(counts)), { counts, moles: amount });
-  };
-  if (phase === "plate") takePhase({ el_ferron: 2, el_plumbite: 2, el_umbral: 1 });
-  else if (phase === "feedstock") takePhase({ el_plumbite: 2, el_umbral: 1 });
-
-  settleBonds(moles, posted, batches);
-
-  const metals = Object.entries(moles).filter(([elementId, amount]) => amount > 1e-8 && ATOM[elementId]?.state === "metal");
-  if (metals.length > 1) {
-    const least = Math.min(...metals.map(([, amount]) => amount));
-    const counts = Object.fromEntries(metals.map(([elementId]) => [elementId, 1]));
-    const rows = rowsOf(counts);
-    const facts = cohesion(rows, posted.electromagnetic);
-    const broken = facts.impossible || postedTemperature(posted) > facts.limit;
-    if (!broken && least > 1e-8) {
-      for (const [elementId, amount] of metals) {
-        moles[elementId] = amount - least;
-        if (moles[elementId] < 1e-8) moles[elementId] = 0;
-      }
-      batches.set(compositionKey(rows), { counts, moles: least });
+  for (const made of equilibrate(pool, posted)) {
+    addBatch(batches, made.counts, made.moles);
+    const batch = batches.get(compositionKey(rowsOf(made.counts)));
+    if (batch && batch.geometry == null) {
+      batch.geometry = made.geometry;
+      batch.score = made.score;
+      batch.k = made.k;
     }
   }
 
-  for (const [elementId, amount] of Object.entries(moles)) {
-    if (!(amount > 1e-8)) continue;
-    const atom = ATOM[elementId];
-    if (!atom) continue;
-    const paired = atom.state === "dimer" && bondScore({ kind: "covalent", energy: 0.8 }, posted) > 0;
-    const count = paired ? 2 : 1;
-    const formulaMoles = paired ? amount / 2 : amount;
-    const counts = { [elementId]: count };
-    batches.set(compositionKey(rowsOf(counts)), { counts, moles: formulaMoles });
-  }
-
-  const made = [...batches.values()].map((batch) => ({
-    ...batch,
-    name: labelCounts(batch.counts, postedTemperature(posted)),
-  }));
-
-  const products = made.map((item) => {
+  const products = [...batches.values()].map((item) => {
     const rows = rowsOf(item.counts);
-    const mass = item.mass != null ? item.mass : (item.moles * molarMass(rows)) / 1000;
+    const geometry = item.geometry || buildGeometry(rows, posted);
+    const mass = (item.moles * molarMass(rows)) / 1000;
+    const named = knownGraphName(geometry);
     return {
       key: compositionKey(rows),
       rows,
+      counts: item.counts,
       mass,
       moles: item.moles,
-      name: item.name,
+      name: named || elementFormula(rows),
+      score: geometry.energy || 0,
+      k: geometry.occupancy || 0,
+      phase: phaseOf(item.counts, posted),
+      massText: `${formatMass(mass)} kg`,
+      molesText: formatPlain(item.moles),
+      scoreText: formatPlain(geometry.energy || 0),
+      kText: formatOccupancy(geometry.occupancy || 0),
+      occupancyText: formatOccupancy(geometry.occupancy || 0),
+      energyText: formatPlain(geometry.energy || 0),
     };
   });
-  products.sort((a, b) => b.mass - a.mass || a.name.localeCompare(b.name));
+  products.sort((a, b) => b.mass - a.mass || a.name.localeCompare(b.name) || a.key.localeCompare(b.key));
 
-  const right = products
-    .map((product) => `${formatMass(product.mass)} kg ${product.name}`)
-    .join(" + ");
-  const totalMoles = products.reduce((sum, product) => sum + product.moles, 0);
-  const moleText = formatMoles(totalMoles);
+  const elementIds = new Set();
+  for (const input of inputs) Object.keys(input.counts).forEach((id) => elementIds.add(id));
+  for (const product of products) Object.keys(product.counts).forEach((id) => elementIds.add(id));
+  const balance = [...elementIds].sort((a, b) => ELEMENTS_BY_ID[a].name.localeCompare(ELEMENTS_BY_ID[b].name)).map((elementId) => {
+    let molesIn = 0;
+    let molesOut = 0;
+    for (const input of inputs) molesIn += (input.counts[elementId] || 0) * input.moles;
+    for (const product of products) molesOut += (product.counts[elementId] || 0) * product.moles;
+    return {
+      elementId,
+      name: ELEMENTS_BY_ID[elementId].name,
+      molesIn,
+      molesOut,
+      delta: molesOut - molesIn,
+      inText: formatPlain(molesIn),
+      outText: formatPlain(molesOut),
+      deltaText: formatPlain(molesOut - molesIn),
+    };
+  });
+  const balanceError = balance.reduce((sum, row) => sum + Math.abs(row.delta), 0);
+
+  const right = products.map((product) => `${formatMass(product.mass)} kg ${product.name}`).join(" + ");
   const left = inputs.map((input) => `${formatMass(input.mass)} kg ${input.name}`).join(" + ");
-  const equations = [`${left} → ${right}${moleText ? ` · ${moleText} mol` : ""}`];
+  const equations = [`${left} → ${right}`];
+  for (const input of inputs) {
+    input.molesText = formatPlain(input.moles);
+    input.massText = `${formatMass(input.mass)} kg`;
+  }
 
-  return {
-    equations,
-    plate: phase,
-    products: products.map((product) => ({
-      ...product,
-      massText: `${formatMass(product.mass)} kg`,
-    })),
-  };
+  return { equations, products, inputs, balance, balanceError, plate: "" };
 }

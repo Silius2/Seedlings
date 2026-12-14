@@ -1,17 +1,15 @@
 import {
   ELEMENTS,
   ELEMENTS_BY_ID,
-  FAMILIES,
-  FAMILY_ORDER,
   SHARED_MOLECULES,
   TABLE_SEATS,
   VECTOR_FIELDS,
   band,
 } from "./atlas.js";
-import { buildGeometry } from "./geometry.js";
+import { buildGeometry, toggleBond, withBonds } from "./geometry.js";
 import { mountPreview } from "./preview.js";
 import { simulate } from "./simulate.js";
-import { balanceSolution, compositionOf } from "./solution.js";
+import { balanceSolution, compositionOf, knownGraphName } from "./solution.js";
 
 const P_MIN = 0.01;
 const P_MAX = 500;
@@ -19,7 +17,7 @@ const PRIVATE_KEY = "seedlings-chemistry-private";
 
 const palette = document.querySelector("#palette");
 const moleculeSearch = document.querySelector("#molecule-search");
-const moleculeFamily = document.querySelector("#molecule-family");
+const moleculeBehaviour = document.querySelector("#molecule-behaviour");
 const moleculeSort = document.querySelector("#molecule-sort");
 const moleculeList = document.querySelector("#molecule-list");
 let catalogSource = "all";
@@ -35,12 +33,37 @@ const previewShape = document.querySelector("#preview-shape");
 const previewLength = document.querySelector("#preview-length");
 const previewCanvas = document.querySelector("#preview-canvas");
 let assayKey = "";
-const previewView = mountPreview(previewCanvas, document.querySelector("#preview-tip"), (key) => {
-  assayKey = key;
+const graphEdits = new Map();
+let arm = null;
+const previewView = mountPreview(previewCanvas, document.querySelector("#preview-tip"), (event) => {
+  const key = event && event.key ? event.key : event;
+  assayKey = key || "";
+  const environment = readEnvironment();
+  const solution = balanceSolution(charges, [], environment);
+  const product = solution.products.find((item) => item.key === key);
+  if (product && event && event.action === "remove") {
+    const geometry = geometryFor(product, environment);
+    const next = toggleBond(geometry, event.i, event.j, environment);
+    graphEdits.set(key, next.bonds.map((bond) => ({ i: bond.i, j: bond.j, order: bond.order })));
+    arm = null;
+  } else if (product && event && event.action === "atom") {
+    if (arm && arm.key === key && arm.index !== event.index) {
+      const geometry = geometryFor(product, environment);
+      const next = toggleBond(geometry, arm.index, event.index, environment);
+      graphEdits.set(key, next.bonds.map((bond) => ({ i: bond.i, j: bond.j, order: bond.order })));
+      arm = null;
+    } else if (arm && arm.key === key && arm.index === event.index) {
+      arm = null;
+    } else {
+      arm = { key, index: event.index };
+    }
+  }
   renderReadout();
 });
 const chargesBox = document.querySelector("#charges");
 const solutionFormula = document.querySelector("#solution-formula");
+const stoichiometry = document.querySelector("#stoichiometry");
+const structureBox = document.querySelector("#structure");
 let previewKey = "";
 let charges = [];
 let assayed = null;
@@ -117,7 +140,12 @@ function buildPalette() {
     </button>`;
   }).join("");
 
-  palette.innerHTML = `<h2 id="palette-title">Periodic table</h2>
+  palette.classList.add("collapsed");
+  palette.innerHTML = `<div class="panel-head title-row">
+      <h2 id="palette-title">Periodic table</h2>
+      <button type="button" class="fold" data-fold="palette" aria-expanded="false" aria-controls="palette-body">Show</button>
+    </div>
+    <div id="palette-body">
     <p class="table-note">The second shell holds six electrons, so a full row is six wide: two on the left, four on the right. The first row keeps only the two ends. The last row fills the gap with four transition metals.</p>
     <div class="ptable-scroll">
       <div class="ptable" role="group" aria-label="Periodic table">
@@ -125,7 +153,26 @@ function buildPalette() {
         ${cells}
       </div>
     </div>
-    <p class="xt">Colour is the family, not the column. Strange matter (<code>xt_strange</code>) is extra-table. It is not an element and cannot be added to a molecule. The only mixture is <code>mix_strange_pure</code>, and this bench does not mix it.</p>`;
+    <p class="xt">Colour is the family, not the column. Strange matter (<code>xt_strange</code>) is extra-table. It is not an element and cannot be added to a molecule. The only mixture is <code>mix_strange_pure</code>, and this bench does not mix it.</p>
+    </div>`;
+}
+
+function geometryFor(product, environment) {
+  const built = buildGeometry(product.rows, environment);
+  const specs = graphEdits.get(product.key);
+  if (!specs) return built;
+  return withBonds(built, specs, environment);
+}
+
+function drawnName(product, geometry) {
+  if (!graphEdits.has(product.key)) return product.name;
+  return knownGraphName(geometry) || formulaOfCounts(product.counts || countMap(product.rows));
+}
+
+function countMap(rows) {
+  const counts = {};
+  for (const row of rows || []) counts[row.elementId] = (counts[row.elementId] || 0) + row.count;
+  return counts;
 }
 
 function paintSelection() {
@@ -192,44 +239,63 @@ function countsOfChoice(choice) {
   return counts;
 }
 
-function dominantFamily(counts) {
-  let bestId = "";
-  let bestCount = -1;
-  for (const [id, count] of Object.entries(counts)) {
-    const name = ELEMENTS_BY_ID[id]?.name || id;
-    const bestName = bestId ? ELEMENTS_BY_ID[bestId].name : "";
-    if (count > bestCount || (count === bestCount && name.localeCompare(bestName) < 0)) {
-      bestId = id;
-      bestCount = count;
+// Shelf headings use the posting the bench opens on, so the list matches the
+// assay you read before moving a condition.
+const SHELF = Object.freeze({
+  temperature: 290,
+  pressure: 1,
+  electromagnetic: 1,
+  massScale: 1,
+});
+
+const FIELD_LABEL = Object.fromEntries(VECTOR_FIELDS);
+
+// The heading is the strongest assay attribute. Electrical conductivity takes
+// the heading only when it is strictly stronger than every other attribute;
+// a tie keeps the earlier field in VECTOR_FIELDS.
+function leadingBehaviour(counts) {
+  const rows = Object.entries(counts)
+    .filter(([, count]) => count > 0)
+    .map(([elementId, count]) => ({ elementId, count }));
+  if (!rows.length) return "";
+  const vector = simulate(rows, SHELF).vector;
+  let best = "";
+  let bestValue = -Infinity;
+  for (const [field] of VECTOR_FIELDS) {
+    const value = Number(vector[field]);
+    if (value > bestValue) {
+      best = field;
+      bestValue = value;
+    } else if (value === bestValue && best === "electrical_conductivity") {
+      best = field;
     }
   }
-  return ELEMENTS_BY_ID[bestId]?.family || "";
+  return best;
 }
 
 function catalogEntries() {
   const saved = loadPrivate().map((item) => {
-    const family = dominantFamily(countsOfChoice(item.choice));
     return {
       choice: item.choice,
       title: item.name,
       formula: item.formula,
       text: `${item.name} ${item.description || ""} ${item.formula}`,
       source: "yours",
-      family,
+      behaviour: leadingBehaviour(countsOfChoice(item.choice)),
       category: "Yours",
     };
   });
   const shared = SHARED_MOLECULES.map((molecule) => {
     const formula = formulaOfCounts(molecule.counts);
-    const family = dominantFamily(molecule.counts);
+    const behaviour = leadingBehaviour(molecule.counts);
     return {
       choice: molecule.id,
       title: molecule.name,
       formula,
       text: `${molecule.name} ${formula} ${molecule.notes.join(" ")}`,
       source: "shared",
-      family,
-      category: FAMILIES[family]?.name || "Shared",
+      behaviour,
+      category: FIELD_LABEL[behaviour] || "Shared",
     };
   });
   return [...saved, ...shared];
@@ -237,11 +303,11 @@ function catalogEntries() {
 
 function renderCatalog() {
   const query = moleculeSearch.value.trim().toLowerCase();
-  const family = moleculeFamily.value;
+  const behaviour = moleculeBehaviour.value;
   const sortKey = moleculeSort.value === "formula" ? "formula" : "title";
   const entries = catalogEntries().filter((entry) => {
     if (catalogSource !== "all" && entry.source !== catalogSource) return false;
-    if (family && entry.family !== family) return false;
+    if (behaviour && entry.behaviour !== behaviour) return false;
     return !query || entry.text.toLowerCase().includes(query);
   });
   const categories = [];
@@ -253,13 +319,13 @@ function renderCatalog() {
     }
     group.entries.push(entry);
   }
-  const order = ["Yours", ...FAMILY_ORDER.map((id) => FAMILIES[id].name)];
+  const order = ["Yours", ...VECTOR_FIELDS.map(([, label]) => label)];
   categories.sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name));
   for (const group of categories) {
     group.entries.sort((a, b) => a[sortKey].localeCompare(b[sortKey]));
   }
   moleculeList.innerHTML = categories.map((group) => {
-    const open = query || family || group.name === "Yours" || catalogSource === "yours";
+    const open = query || behaviour || group.name === "Yours" || catalogSource === "yours";
     return `<details ${open ? "open" : ""}>
       <summary>${esc(group.name)} <span class="hint">${group.entries.length}</span></summary>
       <ul class="catalog-items">${group.entries.map((entry) => `<li>
@@ -280,7 +346,7 @@ function meter(field, label, vector, baseline) {
     : "";
   return `<div class="meter">
     <div class="meter-top">
-      <span class="meter-name"><code>${field}</code><span class="gloss">${esc(label)}</span></span>
+      <span class="meter-name">${esc(label)}</span>
       <span class="meter-val" data-field="${field}">${value} · ${band(Math.min(value, 100))}${delta}</span>
     </div>
     <div class="track"><div class="fill" style="width: ${width}%"></div></div>
@@ -305,8 +371,14 @@ function renderReadout() {
     return;
   }
 
+  const liveKeys = new Set(solution.products.map((product) => product.key));
+  for (const key of graphEdits.keys()) {
+    if (!liveKeys.has(key)) graphEdits.delete(key);
+  }
+  if (arm && !liveKeys.has(arm.key)) arm = null;
   syncPreview(solution, environment);
-  const name = subject ? subject.name : "";
+  const drawn = subject ? geometryFor(subject, environment) : null;
+  const name = subject ? drawnName(subject, drawn) : "";
   assayed = subject ? { name, rows: subject.rows, key: subject.key } : null;
   if (document.activeElement !== saveName && saveName.dataset.for !== assayKey) {
     saveName.value = name;
@@ -346,21 +418,22 @@ function renderReadout() {
     const element = ELEMENTS_BY_ID[row.elementId];
     return `${esc(element.name)}${row.count > 1 ? `<sub>${subscript(row.count)}</sub>` : ""}`;
   }).join(" · ");
+  const equilibrium = `<p class="verdict ok">${esc(subject.phase)} · E ${esc(subject.energyText)} · occupancy ${esc(subject.occupancyText)}</p>`;
   if (elemental) {
     const element = ELEMENTS_BY_ID[result.composition[0].elementId];
     assayBody.innerHTML = `<p class="formula">${formulaLine}</p>
       <p class="position">${esc(element.epithet)}. ${esc(element.memorable)}</p>
       ${posted}
+      ${equilibrium}
       <p class="flat">${esc(element.job)}</p>`;
     return;
   }
-  const verdict = `<p class="verdict ok">The bonds hold at this posting.</p>`;
   const vectorBlock = result.vector
     ? `<div class="group"><h3>Character</h3>${VECTOR_FIELDS.map(([field, label]) => meter(field, label, result.vector, result.baseline)).join("")}</div>`
     : "";
   assayBody.innerHTML = `<p class="formula">${formulaLine}</p>
     ${posted}
-    ${verdict}
+    ${equilibrium}
     ${vectorBlock}
     ${notesBlock(result.notes)}`;
 }
@@ -379,20 +452,24 @@ function syncPreview(solution, environment) {
     previewRoot.dataset.solution = "";
     previewRoot.dataset.molecules = "0";
     previewCanvas.setAttribute("aria-label", "Three-dimensional molecules. Empty.");
+    stoichiometry.innerHTML = "";
+    structureBox.innerHTML = "";
     return;
   }
 
   const models = solution.products.map((product) => {
-    const geometry = buildGeometry(product.rows, environment.electromagnetic);
+    const geometry = geometryFor(product, environment);
     return {
       key: product.key,
       atoms: geometry.atoms,
       bonds: geometry.bonds,
-      label: product.name,
+      lattice: geometry.lattice,
+      label: drawnName(product, geometry),
       massText: product.massText,
       shape: geometry.shape,
       meanLength: geometry.meanLength,
       selected: product.key === assayKey,
+      armedIndex: arm && arm.key === product.key ? arm.index : -1,
     };
   });
   const key = models.map((model) => model.key).join("||");
@@ -415,6 +492,63 @@ function syncPreview(solution, environment) {
   previewRoot.dataset.solution = solution.equations.join(" / ");
   previewRoot.dataset.molecules = String(models.length);
   previewCanvas.setAttribute("aria-label", `Three-dimensional molecules. ${caption}.`);
+  const chosen = models.find((model) => model.selected) || models[0];
+  structureBox.innerHTML = structureMarkup(chosen);
+  stoichiometry.innerHTML = stoichiometryMarkup(solution);
+}
+
+function structureMarkup(model) {
+  if (!model) return "";
+  if (!model.bonds.length) {
+    const names = model.atoms.map((atom) => atom.name).join(" · ");
+    return `<h3>Structure</h3><p class="hint">${esc(model.label)}. ${esc(names)}. No bond, order 0.</p>`;
+  }
+  const items = model.bonds.map((bond) => {
+    const left = model.atoms[bond.i];
+    const right = model.atoms[bond.j];
+    const occupancy = Number.isFinite(bond.occupancy) ? ` · occupancy ${bond.occupancy.toFixed(2)}` : "";
+    return `<li>${esc(left.name)} — ${esc(right.name)} <b>order ${bond.order}</b> · ${esc(bond.label)}${occupancy}</li>`;
+  }).join("");
+  const lattice = model.lattice ? `<p class="hint">Ionic metal–halogen edges repeat as a lattice of this formula unit.</p>` : "";
+  return `<h3>Structure · ${esc(model.label)}</h3>${lattice}<ul>${items}</ul>`;
+}
+
+function stoichiometryMarkup(solution) {
+  if (!solution.products.length) return "";
+  const rows = [
+    ...(solution.inputs || []).map((input) => `<tr>
+      <td>${esc(input.name)}</td>
+      <td>${esc(input.phase)}</td>
+      <td class="num">${esc(input.molesText)}</td>
+      <td class="num"></td>
+      <td class="num"></td>
+      <td class="num"></td>
+    </tr>`),
+    ...solution.products.map((product) => `<tr>
+      <td>${esc(product.name)}</td>
+      <td>${esc(product.phase)}</td>
+      <td class="num"></td>
+      <td class="num">${esc(product.molesText)}</td>
+      <td class="num">${esc(product.energyText)}</td>
+      <td class="num">${esc(product.occupancyText)}</td>
+    </tr>`),
+  ].join("");
+  const balance = (solution.balance || []).map((row) => `<tr>
+    <td>${esc(row.name)}</td>
+    <td class="num">${esc(row.inText)}</td>
+    <td class="num">${esc(row.outText)}</td>
+    <td class="num">${esc(row.deltaText)}</td>
+  </tr>`).join("");
+  return `<table class="stoich">
+    <caption>Stoichiometry</caption>
+    <thead><tr><th>Substance</th><th>Phase</th><th>Moles in</th><th>Moles out</th><th>E</th><th>Occupancy</th></tr></thead>
+    <tbody>${rows}</tbody>
+  </table>
+  <table class="balance">
+    <caption>Atom balance</caption>
+    <thead><tr><th>Element</th><th>In</th><th>Out</th><th>Balance</th></tr></thead>
+    <tbody>${balance}</tbody>
+  </table>`;
 }
 
 function paintCharges() {
@@ -472,7 +606,7 @@ document.querySelector("#assembly").addEventListener("click", (event) => {
   renderCatalog();
 });
 
-moleculeFamily.addEventListener("change", () => {
+moleculeBehaviour.addEventListener("change", () => {
   renderCatalog();
 });
 
@@ -499,6 +633,8 @@ document.querySelector("#reset-preview").addEventListener("click", () => {
   charges = [];
   assayKey = "";
   assayed = null;
+  graphEdits.clear();
+  arm = null;
   paintCharges();
   paintSelection();
   renderReadout();
@@ -614,8 +750,19 @@ bindLinear(mass, massNum, {
   show: (value) => value.toFixed(2),
 });
 
+document.body.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-fold]");
+  if (!button) return;
+  const panel = document.getElementById(button.dataset.fold);
+  if (!panel) return;
+  const collapsed = !panel.classList.contains("collapsed");
+  panel.classList.toggle("collapsed", collapsed);
+  button.setAttribute("aria-expanded", collapsed ? "false" : "true");
+  button.textContent = collapsed ? "Show" : "Hide";
+});
+
 buildPalette();
-moleculeFamily.insertAdjacentHTML("beforeend", FAMILY_ORDER.map((id) => `<option value="${id}">${esc(FAMILIES[id].name)}</option>`).join(""));
+moleculeBehaviour.insertAdjacentHTML("beforeend", VECTOR_FIELDS.map(([id, label]) => `<option value="${id}">${esc(label)}</option>`).join(""));
 renderCatalog();
 paintCharges();
 renderReadout();
