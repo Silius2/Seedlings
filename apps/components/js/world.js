@@ -1,0 +1,522 @@
+// One second of a printed component: heat, charge, magnetic movement, stacks.
+// Flood marks are stored on cells and never read here.
+// Editing belongs to the caller, and only the second-0 lattice is editable.
+
+import { magneticForce, neighbourPressure, stackApartForce } from "./forces.js";
+import { POWERED_AT, behaviourOf } from "./matter.js";
+
+export const DIRS = Object.freeze([
+  Object.freeze({ name: "north", x: 0, y: 1 }),
+  Object.freeze({ name: "east", x: 1, y: 0 }),
+  Object.freeze({ name: "south", x: 0, y: -1 }),
+  Object.freeze({ name: "west", x: -1, y: 0 }),
+]);
+
+export const ENTRY_HEAT = 18;
+export const FRAME_CAP = 120;
+const SOLVE_PASSES = 80;
+
+export function cellKey(x, y) {
+  return `${x},${y}`;
+}
+
+export function parseKey(key) {
+  const [x, y] = key.split(",").map(Number);
+  return { x, y };
+}
+
+export function emptyWorld() {
+  return { cells: {}, marks: {}, nextUid: 1 };
+}
+
+export function cloneWorld(world) {
+  const cells = {};
+  for (const [key, stack] of Object.entries(world.cells)) {
+    cells[key] = stack.map((tile) => ({
+      ...tile,
+      rows: tile.rows.map((row) => ({ ...row })),
+    }));
+  }
+  const marks = {};
+  for (const [key, kinds] of Object.entries(world.marks)) {
+    if (kinds && kinds.length) marks[key] = [...kinds];
+  }
+  return { cells, marks, nextUid: world.nextUid || 1 };
+}
+
+function sortedCellKeys(cells) {
+  return Object.keys(cells).sort((a, b) => {
+    const pa = parseKey(a);
+    const pb = parseKey(b);
+    return pa.y - pb.y || pa.x - pb.x;
+  });
+}
+
+export function mixHash(text) {
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+export function addTile(world, x, y, spec) {
+  const key = cellKey(x, y);
+  const stack = world.cells[key] || (world.cells[key] = []);
+  const uid = spec.uid || `t${world.nextUid++}`;
+  stack.push({
+    uid,
+    moleculeId: spec.moleculeId,
+    name: spec.name,
+    rows: spec.rows.map((row) => ({ ...row })),
+    temperature: spec.temperature,
+  });
+  return uid;
+}
+
+export function removeTop(world, x, y) {
+  const key = cellKey(x, y);
+  const stack = world.cells[key];
+  if (!stack || stack.length === 0) return null;
+  const tile = stack.pop();
+  if (stack.length === 0) delete world.cells[key];
+  return tile;
+}
+
+export function toggleMark(world, x, y, kind) {
+  const key = cellKey(x, y);
+  const kinds = new Set(world.marks[key] || []);
+  if (kinds.has(kind)) kinds.delete(kind);
+  else kinds.add(kind);
+  const next = [...kinds].sort();
+  if (next.length === 0) delete world.marks[key];
+  else world.marks[key] = next;
+  return next;
+}
+
+function behaviour(tile, conditions) {
+  return behaviourOf(tile.rows, conditions);
+}
+
+function driverOf(stack, conditions) {
+  let best = null;
+  let bestTile = null;
+  for (const tile of stack) {
+    const trait = behaviour(tile, conditions);
+    if (!trait.conducts) continue;
+    if (!best || trait.conductivity > best.conductivity) {
+      best = trait;
+      bestTile = tile;
+    }
+  }
+  return best ? { tile: bestTile, trait: best } : null;
+}
+
+export function solvePotentials(world, conditions) {
+  const nodes = [];
+  for (const key of sortedCellKeys(world.cells)) {
+    const driver = driverOf(world.cells[key], conditions);
+    if (!driver) continue;
+    const { x, y } = parseKey(key);
+    const storage = driver.trait.storage;
+    nodes.push({
+      key,
+      x,
+      y,
+      g: driver.trait.conductivity / 100,
+      leak: 0.08 + 0.25 * (1 - storage / 100),
+      conductivity: driver.trait.conductivity,
+      strength: driver.trait.strength,
+      storage,
+    });
+  }
+  const index = new Map(nodes.map((node, i) => [node.key, i]));
+  const source = index.get("0,0");
+  const potential = {};
+  if (source === undefined) return potential;
+  const value = nodes.map((node) => (node.key === "0,0" ? 1 : 0));
+  for (let pass = 0; pass < SOLVE_PASSES; pass += 1) {
+    for (let i = 0; i < nodes.length; i += 1) {
+      if (i === source) {
+        value[i] = 1;
+        continue;
+      }
+      let numer = 0;
+      let denom = nodes[i].leak;
+      for (const dir of DIRS) {
+        const j = index.get(cellKey(nodes[i].x + dir.x, nodes[i].y + dir.y));
+        if (j === undefined) continue;
+        const gij = (2 * nodes[i].g * nodes[j].g) / (nodes[i].g + nodes[j].g);
+        numer += gij * value[j];
+        denom += gij;
+      }
+      value[i] = denom > 0 ? numer / denom : 0;
+    }
+  }
+  nodes.forEach((node, i) => {
+    potential[node.key] = value[i];
+  });
+  return potential;
+}
+
+function nodeByKey(world, conditions) {
+  const nodes = {};
+  for (const key of Object.keys(world.cells)) {
+    const driver = driverOf(world.cells[key], conditions);
+    if (!driver) continue;
+    nodes[key] = driver.trait;
+  }
+  return nodes;
+}
+
+function pressureFrom(trait, potential) {
+  if (!trait) return 0;
+  return neighbourPressure(trait.conductivity, potential, trait.strength);
+}
+
+function receivedPressure(world, x, y, conditions, potentials) {
+  const nodes = nodeByKey(world, conditions);
+  let sum = 0;
+  for (const dir of DIRS) {
+    const key = cellKey(x + dir.x, y + dir.y);
+    const trait = nodes[key];
+    if (!trait) continue;
+    sum += pressureFrom(trait, potentials[key] || 0);
+  }
+  return sum;
+}
+
+function poweredTrait(world, key, conditions, potentials) {
+  if ((potentials[key] || 0) < POWERED_AT) return null;
+  const stack = world.cells[key];
+  if (!stack) return null;
+  const driver = driverOf(stack, conditions);
+  return driver ? driver.trait : null;
+}
+
+function holdOnStack(world, x, y, conditions, potentials) {
+  const stack = world.cells[cellKey(x, y)] || [];
+  const top = stack[stack.length - 1];
+  if (!top) return 0;
+  const topTrait = behaviour(top, conditions);
+  if (!topTrait.magnetic) return 0;
+  let hold = 0;
+  for (const dir of DIRS) {
+    const beside = world.cells[cellKey(x + dir.x, y + dir.y)];
+    if (beside && beside.length > 0) continue;
+    const beyondKey = cellKey(x + 2 * dir.x, y + 2 * dir.y);
+    const oppositeKey = cellKey(x - dir.x, y - dir.y);
+    const beyond = poweredTrait(world, beyondKey, conditions, potentials);
+    const opposite = poweredTrait(world, oppositeKey, conditions, potentials);
+    if (beyond) {
+      hold = Math.max(
+        hold,
+        magneticForce(potentials[beyondKey], beyond.conductivity, topTrait.storage, conditions.electromagnetic, 2),
+      );
+    }
+    if (opposite) {
+      hold = Math.max(
+        hold,
+        magneticForce(
+          potentials[oppositeKey],
+          opposite.conductivity,
+          topTrait.storage,
+          conditions.electromagnetic,
+          1,
+        ),
+      );
+    }
+  }
+  return hold;
+}
+
+export function cellForces(world, x, y, conditions, potentials) {
+  const stack = world.cells[cellKey(x, y)] || [];
+  const traits = stack.map((tile) => behaviour(tile, conditions));
+  const received = receivedPressure(world, x, y, conditions, potentials);
+  const apart = stackApartForce(
+    traits.map((trait) => ({ explosive: trait.explosive, reactivity: trait.reactivity })),
+    received,
+  );
+  const hold = holdOnStack(world, x, y, conditions, potentials);
+  return { received, apart, hold, height: stack.length };
+}
+
+function exchangeTemperature(world, conditions) {
+  const tiles = [];
+  for (const key of sortedCellKeys(world.cells)) {
+    world.cells[key].forEach((tile, index) => {
+      tiles.push({ key, index, tile, trait: behaviour(tile, conditions) });
+    });
+  }
+  const delta = new Map();
+  function add(uid, amount) {
+    delta.set(uid, (delta.get(uid) || 0) + amount);
+  }
+  function flow(a, b) {
+    const ka = a.trait.thermal / 100;
+    const kb = b.trait.thermal / 100;
+    const k = 0.25 * ((ka + kb) / 2);
+    const moved = k * (b.tile.temperature - a.tile.temperature);
+    add(a.tile.uid, moved);
+    add(b.tile.uid, -moved);
+  }
+  for (let i = 0; i < tiles.length; i += 1) {
+    for (let j = i + 1; j < tiles.length; j += 1) {
+      const a = tiles[i];
+      const b = tiles[j];
+      if (a.key === b.key) {
+        if (Math.abs(a.index - b.index) === 1) flow(a, b);
+        continue;
+      }
+      const pa = parseKey(a.key);
+      const pb = parseKey(b.key);
+      const manhattan = Math.abs(pa.x - pb.x) + Math.abs(pa.y - pb.y);
+      if (manhattan === 1) flow(a, b);
+    }
+  }
+  for (const entry of tiles) {
+    entry.tile.temperature += delta.get(entry.tile.uid) || 0;
+  }
+}
+
+function applyMagneticMoves(world, conditions, potentials) {
+  const moved = new Set();
+  const actions = [];
+  const powered = sortedCellKeys(world.cells).filter(
+    (key) => poweredTrait(world, key, conditions, potentials),
+  );
+  function consider(mode, fromKey, toX, toY) {
+    const stack = world.cells[fromKey];
+    if (!stack || stack.length !== 1 || moved.has(stack[0].uid)) return;
+    const trait = behaviour(stack[0], conditions);
+    if (!trait.magnetic) return;
+    moved.add(stack[0].uid);
+    actions.push({ uid: stack[0].uid, from: fromKey, toX, toY, mode });
+  }
+  for (const key of powered) {
+    const { x, y } = parseKey(key);
+    for (const dir of DIRS) {
+      consider("pull", cellKey(x + 2 * dir.x, y + 2 * dir.y), x + dir.x, y + dir.y);
+    }
+  }
+  for (const key of powered) {
+    const { x, y } = parseKey(key);
+    for (const dir of DIRS) {
+      consider("push", cellKey(x + dir.x, y + dir.y), x + 2 * dir.x, y + 2 * dir.y);
+    }
+  }
+  const lifted = new Map();
+  for (const action of actions) {
+    const stack = world.cells[action.from];
+    if (!stack) continue;
+    const index = stack.findIndex((tile) => tile.uid === action.uid);
+    if (index < 0) continue;
+    const [tile] = stack.splice(index, 1);
+    if (stack.length === 0) delete world.cells[action.from];
+    lifted.set(action.uid, tile);
+  }
+  for (const action of actions) {
+    const tile = lifted.get(action.uid);
+    if (!tile) continue;
+    const key = cellKey(action.toX, action.toY);
+    const stack = world.cells[key] || (world.cells[key] = []);
+    stack.push(tile);
+  }
+  return actions;
+}
+
+function resolveStacks(world, conditions, potentials, tick) {
+  const breaks = [];
+  for (const key of sortedCellKeys(world.cells)) {
+    const stack = world.cells[key];
+    if (!stack || stack.length < 2) continue;
+    const { x, y } = parseKey(key);
+    const empty = DIRS.filter((dir) => {
+      const neighbour = world.cells[cellKey(x + dir.x, y + dir.y)];
+      return !neighbour || neighbour.length === 0;
+    });
+    if (empty.length === 0) continue;
+    const forces = cellForces(world, x, y, conditions, potentials);
+    if (forces.hold > forces.apart) continue;
+    const top = stack[stack.length - 1];
+    const pick = empty[mixHash(`${tick}|${key}|${top.uid}`) % empty.length];
+    stack.pop();
+    if (stack.length === 0) delete world.cells[key];
+    const dest = cellKey(x + pick.x, y + pick.y);
+    const landing = world.cells[dest] || (world.cells[dest] = []);
+    landing.push(top);
+    breaks.push({ uid: top.uid, from: key, to: dest });
+  }
+  return breaks;
+}
+
+export function evaluate(world, conditions, potentials) {
+  const failures = [];
+  for (const key of sortedCellKeys(world.cells)) {
+    const { x, y } = parseKey(key);
+    const received = receivedPressure(world, x, y, conditions, potentials);
+    for (const tile of world.cells[key]) {
+      const trait = behaviour(tile, conditions);
+      const { tMin, tMax, pMin, pMax } = trait.envelope;
+      if (tile.temperature < tMin || tile.temperature > tMax) {
+        failures.push({
+          x,
+          y,
+          uid: tile.uid,
+          name: tile.name,
+          condition: "environment_out_of_envelope",
+          detail: `${tile.temperature.toFixed(1)} K outside ${tMin}–${tMax} K`,
+        });
+      }
+      if (tile.temperature > tMax) {
+        failures.push({
+          x,
+          y,
+          uid: tile.uid,
+          name: tile.name,
+          condition: "thermal_decomposition",
+          detail: `${tile.temperature.toFixed(1)} K above ${tMax} K`,
+        });
+      }
+      if (conditions.pressure < pMin || conditions.pressure > pMax) {
+        failures.push({
+          x,
+          y,
+          uid: tile.uid,
+          name: tile.name,
+          condition: "environment_out_of_envelope",
+          detail: `${conditions.pressure} bar outside ${pMin}–${pMax} bar`,
+        });
+      }
+      if (trait.breaksAtPin) {
+        failures.push({
+          x,
+          y,
+          uid: tile.uid,
+          name: tile.name,
+          condition: "electrical_breakdown",
+          detail: `electromagnetic pin ${conditions.electromagnetic.toFixed(2)}`,
+        });
+      }
+      if (trait.shockVulnerable && received > trait.shockLimit) {
+        failures.push({
+          x,
+          y,
+          uid: tile.uid,
+          name: tile.name,
+          condition: "shock_sensitive",
+          detail: `received ${received.toFixed(2)} above ${trait.shockLimit.toFixed(2)}`,
+        });
+      }
+    }
+  }
+  return failures;
+}
+
+export function assess(world, conditions) {
+  const potentials = solvePotentials(world, conditions);
+  const failures = evaluate(world, conditions, potentials);
+  return { potentials, failures, unusable: failures.length > 0 };
+}
+
+export function failureBounds(world, conditions) {
+  let tLow = null;
+  let tHigh = null;
+  let pLow = null;
+  let pHigh = null;
+  let breakdown = null;
+  let shock = null;
+  let count = 0;
+  for (const stack of Object.values(world.cells)) {
+    for (const tile of stack) {
+      count += 1;
+      const trait = behaviour(tile, conditions);
+      const { tMin, tMax, pMin, pMax } = trait.envelope;
+      tLow = tLow === null ? tMin : Math.max(tLow, tMin);
+      tHigh = tHigh === null ? tMax : Math.min(tHigh, tMax);
+      pLow = pLow === null ? pMin : Math.max(pLow, pMin);
+      pHigh = pHigh === null ? pMax : Math.min(pHigh, pMax);
+      if (trait.dielectricClass) breakdown = 2.05;
+      if (trait.shockVulnerable) {
+        shock = shock === null ? trait.shockLimit : Math.min(shock, trait.shockLimit);
+      }
+    }
+  }
+  return { count, tLow, tHigh, pLow, pHigh, breakdown, shock };
+}
+
+function warmOrigin(world, potentials) {
+  const stack = world.cells["0,0"];
+  const phi = potentials["0,0"] || 0;
+  if (!stack || phi < POWERED_AT) return;
+  for (const tile of stack) tile.temperature += ENTRY_HEAT * phi;
+}
+
+export function step(world, conditions, tick) {
+  const next = cloneWorld(world);
+  const before = solvePotentials(next, conditions);
+  warmOrigin(next, before);
+  exchangeTemperature(next, conditions);
+  const moves = applyMagneticMoves(next, conditions, before);
+  const breaks = resolveStacks(next, conditions, before, tick);
+  const potentials = solvePotentials(next, conditions);
+  const failures = evaluate(next, conditions, potentials);
+  return {
+    world: next,
+    potentials,
+    failures,
+    unusable: failures.length > 0,
+    moves,
+    breaks,
+  };
+}
+
+export function selectionStamp(world, x0, y0, x1, y1) {
+  const tiles = [];
+  const marks = [];
+  const left = Math.min(x0, x1);
+  const right = Math.max(x0, x1);
+  const bottom = Math.min(y0, y1);
+  const top = Math.max(y0, y1);
+  for (let y = bottom; y <= top; y += 1) {
+    for (let x = left; x <= right; x += 1) {
+      const key = cellKey(x, y);
+      const stack = world.cells[key];
+      if (stack) {
+        stack.forEach((tile, z) => {
+          tiles.push({
+            dx: x - left,
+            dy: y - bottom,
+            z,
+            moleculeId: tile.moleculeId,
+            name: tile.name,
+            rows: tile.rows.map((row) => ({ ...row })),
+          });
+        });
+      }
+      if (world.marks[key] && world.marks[key].length) {
+        marks.push({ dx: x - left, dy: y - bottom, kinds: [...world.marks[key]] });
+      }
+    }
+  }
+  return { tiles, marks, width: right - left + 1, height: top - bottom + 1 };
+}
+
+export function stampAt(world, anchorX, anchorY, stamp, temperature) {
+  const ordered = [...stamp.tiles].sort((a, b) => a.z - b.z || a.dy - b.dy || a.dx - b.dx);
+  for (const tile of ordered) {
+    addTile(world, anchorX + tile.dx, anchorY + tile.dy, {
+      moleculeId: tile.moleculeId,
+      name: tile.name,
+      rows: tile.rows,
+      temperature,
+    });
+  }
+  for (const mark of stamp.marks || []) {
+    const key = cellKey(anchorX + mark.dx, anchorY + mark.dy);
+    const kinds = new Set([...(world.marks[key] || []), ...mark.kinds]);
+    world.marks[key] = [...kinds].sort();
+  }
+}

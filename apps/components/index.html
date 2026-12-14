@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Component printing bench · Seedlings</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%2314110e'/%3E%3Crect x='2' y='2' width='12' height='12' fill='%235eb0b2'/%3E%3C/svg%3E">
+    <link rel="stylesheet" href="css/bench.css">
+  </head>
+  <body>
+    <div class="shell">
+      <header class="top">
+        <p class="eyebrow">Seedlings · Components</p>
+        <h1>Printing bench</h1>
+        <p class="lede">One molecule is one square. Paint a lattice, post the conditions, and run the seconds. This pass only tries magnetic movement. A full device comes later.</p>
+      </header>
+
+      <div class="layout">
+        <section class="panel stage-panel" aria-labelledby="lattice-title">
+          <div class="panel-head">
+            <h2 id="lattice-title">Lattice</h2>
+            <p id="lattice-mode" class="hint">Second 0. Editing is open.</p>
+          </div>
+          <div class="toolbar" role="toolbar" aria-label="Lattice tools">
+            <button type="button" data-tool="pan" aria-pressed="false">Pan</button>
+            <button type="button" data-tool="place" aria-pressed="true">Place</button>
+            <button type="button" data-tool="erase" aria-pressed="false">Erase</button>
+            <button type="button" data-tool="select" aria-pressed="false">Select</button>
+            <span class="tool-gap" aria-hidden="true"></span>
+            <button type="button" data-tool="warp" aria-pressed="false">Warp</button>
+            <button type="button" data-tool="strange" aria-pressed="false">Strange</button>
+            <button type="button" data-tool="flux" aria-pressed="false">Flux</button>
+          </div>
+          <p class="hint">Flood marks are stored on the cell and are not simulated. Scroll to zoom. Space or Pan drags the lattice. The cross at (0,0) is where electricity enters.</p>
+          <div class="stage">
+            <canvas id="lattice" aria-label="Infinite component lattice"></canvas>
+          </div>
+          <p id="usability" class="banner">Empty lattice.</p>
+          <p id="status-line" class="status">Hover the lattice.</p>
+
+          <div class="timeline" aria-label="Simulation timeline">
+            <div class="timeline-top">
+              <button type="button" id="play">Play</button>
+              <div class="speeds" role="group" aria-label="Simulation speed">
+                <button type="button" data-speed="1" aria-pressed="true">1×</button>
+                <button type="button" data-speed="2" aria-pressed="false">2×</button>
+                <button type="button" data-speed="4" aria-pressed="false">4×</button>
+                <button type="button" data-speed="8" aria-pressed="false">8×</button>
+              </div>
+              <p id="time-readout" class="time-readout">Second 0</p>
+            </div>
+            <div class="scrub-row">
+              <span>Initial</span>
+              <input id="scrub" type="range" min="0" max="0" value="0" aria-label="Timeline from the initial state to the last simulated second">
+              <span id="scrub-end">Initial</span>
+            </div>
+            <p class="hint">Changing the conditions or the layout clears every later second. Editing is only at second 0.</p>
+          </div>
+        </section>
+
+        <aside class="dock">
+          <section class="panel" aria-labelledby="conditions-title">
+            <div class="panel-head">
+              <div class="title-row">
+                <h2 id="conditions-title">Posted conditions</h2>
+                <button type="button" id="reset-conditions" class="reset">Reset</button>
+              </div>
+            </div>
+
+            <div class="control">
+              <div class="control-top">
+                <label for="temperature-num">Temperature</label>
+                <span class="unit">
+                  <input id="temperature-num" type="number" min="0" max="2400" step="1" value="290" inputmode="numeric">
+                  K
+                </span>
+              </div>
+              <input id="temperature" type="range" min="0" max="2400" step="1" value="290" aria-label="Temperature slider">
+              <div id="scale-temperature" class="scale" aria-hidden="true"></div>
+              <p id="fail-temperature" class="fail-nums">Add a molecule. The failure numbers follow the lattice.</p>
+            </div>
+
+            <div class="control">
+              <div class="control-top">
+                <label for="pressure-num">Pressure</label>
+                <span class="unit">
+                  <input id="pressure-num" type="number" min="0.01" max="500" step="any" value="1" inputmode="decimal">
+                  bar
+                </span>
+              </div>
+              <input id="pressure" type="range" min="0" max="1000" step="1" value="500" aria-label="Pressure slider">
+              <div id="scale-pressure" class="scale" aria-hidden="true"></div>
+              <p id="fail-pressure" class="fail-nums"></p>
+            </div>
+
+            <div class="control">
+              <div class="control-top">
+                <label for="electromagnetic-num">Electromagnetic interaction</label>
+                <span class="unit">
+                  ×
+                  <input id="electromagnetic-num" type="number" min="0.25" max="2.5" step="0.01" value="1" inputmode="decimal">
+                </span>
+              </div>
+              <input id="electromagnetic" type="range" min="25" max="250" step="1" value="100" aria-label="Electromagnetic interaction slider">
+              <div id="scale-electromagnetic" class="scale" aria-hidden="true"></div>
+              <p id="fail-electromagnetic" class="fail-nums"></p>
+            </div>
+
+            <div class="control">
+              <div class="control-top">
+                <label for="mass-num">Mass scale</label>
+                <span class="unit">
+                  ×
+                  <input id="mass-num" type="number" min="0.5" max="2" step="0.01" value="1" inputmode="decimal">
+                </span>
+              </div>
+              <input id="mass" type="range" min="50" max="200" step="1" value="100" aria-label="Mass scale slider">
+              <div id="scale-mass" class="scale" aria-hidden="true"></div>
+              <p id="fail-mass" class="fail-nums"></p>
+            </div>
+
+            <p id="fail-shock" class="fail-nums"></p>
+
+            <div class="formulas">
+              <p><code id="formula-mag">F_mag = φ · (σ / 100) · (χ · ε) / d²</code></p>
+              <p class="hint">φ potential, σ conductivity, χ storage, ε electromagnetic pin, d tiles.</p>
+              <p><code id="formula-apart">F_apart = Σ (0.12 · explosive + 0.04 · reactivity) + P · (0.5 + 0.5 · (n − 1))</code></p>
+              <p class="hint">n stack height. P is received neighbour pressure, (σ / 100) · (0.35 + 0.65 · φ) · (S / 20).</p>
+            </div>
+          </section>
+
+          <section class="panel" aria-labelledby="blueprints-title">
+            <div class="panel-head">
+              <h2 id="blueprints-title">Blueprints</h2>
+            </div>
+            <div class="blueprint-tools">
+              <label class="field grow">
+                <span>Store selection</span>
+                <input id="store-name" type="text" maxlength="48" autocomplete="off" placeholder="Name">
+              </label>
+              <button type="button" id="store-blueprint">Store</button>
+              <button type="button" id="copy-selection">Copy</button>
+              <button type="button" id="paste-selection">Paste</button>
+            </div>
+            <p class="hint">Hover previews the armed blueprint or the copy. Left click places it. Right click deselects.</p>
+            <div class="folder-row">
+              <div id="folder-list" class="folders" role="list"></div>
+              <form id="new-folder" class="new-folder">
+                <input id="folder-name" type="text" maxlength="32" placeholder="New folder" autocomplete="off">
+                <button type="submit">Add</button>
+              </form>
+            </div>
+            <label class="field">
+              <span>Search</span>
+              <input id="blueprint-search" type="search" placeholder="Name" autocomplete="off">
+            </label>
+            <div id="blueprint-list" class="catalog"></div>
+          </section>
+
+          <section class="panel" aria-labelledby="chemistry-title">
+            <div class="panel-head">
+              <h2 id="chemistry-title">Chemistry</h2>
+              <button type="button" id="open-chemistry">Open chemistry bench</button>
+            </div>
+            <p class="hint">Pick one molecule, then place it on the lattice. The assay is that molecule at the posted conditions.</p>
+            <label class="field">
+              <span>Search</span>
+              <input id="molecule-search" type="search" placeholder="Name" autocomplete="off">
+            </label>
+            <div id="molecule-list" class="catalog"></div>
+            <div class="stage preview-stage">
+              <canvas id="preview-canvas" aria-label="Three-dimensional preview of the picked molecule"></canvas>
+              <p id="preview-tip" class="preview-tip" hidden></p>
+            </div>
+            <p id="preview-shape" class="hint">Pick a molecule.</p>
+            <section id="readout" class="slip" aria-labelledby="assay-title">
+              <h2 id="assay-title">Assay</h2>
+              <p id="assay-summary" class="summary">Pick a molecule.</p>
+              <div id="assay-body"></div>
+            </section>
+          </section>
+        </aside>
+      </div>
+    </div>
+
+    <div id="chemistry-overlay" class="overlay" hidden>
+      <iframe id="chemistry-frame" title="Chemistry bench"></iframe>
+    </div>
+    <noscript>This bench needs JavaScript.</noscript>
+    <script type="module" src="js/ui.js"></script>
+  </body>
+</html>
