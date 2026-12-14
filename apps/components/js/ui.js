@@ -94,8 +94,6 @@ let index = 0;
 let playing = false;
 let speed = 1;
 let tool = "place";
-let space = false;
-let panning = false;
 let brush = null;
 let previewKey = "";
 let catalogQuery = "";
@@ -905,11 +903,6 @@ function applyTool(x, y) {
     retimeline();
     return;
   }
-  if (tool === "erase") {
-    withHistory(() => removeTop(layout, x, y));
-    retimeline();
-    return;
-  }
   if (MARKS.includes(tool)) {
     withHistory(() => toggleMark(layout, x, y, tool));
     retimeline();
@@ -946,6 +939,7 @@ function restore() {
     if (saved.folderId) folderId = saved.folderId;
     if (Array.isArray(saved.blueprints)) blueprints = saved.blueprints;
     if (saved.tool) tool = saved.tool;
+    if (tool === "pan" || tool === "erase") tool = "place";
     if (saved.brush && Array.isArray(saved.brush.rows)) brush = saved.brush;
     if (saved.camera) camera = { ...camera, ...saved.camera };
     if (Number.isFinite(Number(saved.applied))) {
@@ -1035,13 +1029,17 @@ document.querySelector("#reset-conditions").addEventListener("click", () => {
 document.querySelector(".toolbar").addEventListener("click", (event) => {
   const button = event.target.closest("[data-tool]");
   if (!button) return;
-  tool = button.dataset.tool;
+  tool = tool === button.dataset.tool ? "place" : button.dataset.tool;
   for (const item of document.querySelectorAll("[data-tool]")) {
-    item.setAttribute("aria-pressed", item === button ? "true" : "false");
+    item.setAttribute("aria-pressed", item.dataset.tool === tool ? "true" : "false");
   }
   stagePanel.dataset.tool = tool;
   persist();
 });
+
+document.querySelector("#clear-lattice").addEventListener("click", () => clearBench());
+
+document.querySelector("#reset-play").addEventListener("click", () => resetPlayhead());
 
 document.querySelector(".speeds").addEventListener("click", (event) => {
   const button = event.target.closest("[data-speed]");
@@ -1141,7 +1139,18 @@ moleculeList.addEventListener("click", (event) => {
 
 undoButton.addEventListener("click", () => undo());
 
+document.querySelector("#lattice-cut").addEventListener("click", () => cutSelection());
 document.querySelector("#lattice-copy").addEventListener("click", () => copySelection());
+
+function selectionBox() {
+  if (!selection) return null;
+  return {
+    left: Math.min(selection.x0, selection.x1),
+    right: Math.max(selection.x0, selection.x1),
+    bottom: Math.min(selection.y0, selection.y1),
+    top: Math.max(selection.y0, selection.y1),
+  };
+}
 
 function copySelection() {
   const stamp = currentSelectionStamp();
@@ -1152,6 +1161,79 @@ function copySelection() {
   copyBuffer = stamp;
   arm(stamp, "Copied selection", "");
   note("Copied. Hover to preview, left click to place, right click to deselect.");
+}
+
+function cutSelection() {
+  if (!editable()) {
+    note("Editing is only at second 0.");
+    return;
+  }
+  const stamp = currentSelectionStamp();
+  if (!stamp || (stamp.tiles.length === 0 && stamp.marks.length === 0)) {
+    note("Select cells that hold tiles or marks.");
+    return;
+  }
+  const box = selectionBox();
+  copyBuffer = stamp;
+  withHistory(() => {
+    for (let y = box.bottom; y <= box.top; y += 1) {
+      for (let x = box.left; x <= box.right; x += 1) {
+        const key = cellKey(x, y);
+        delete layout.cells[key];
+        delete layout.marks[key];
+      }
+    }
+  });
+  retimeline();
+  arm(stamp, "Cut selection", "");
+  note("Cut. Hover to preview, left click to place, right click to deselect.");
+}
+
+function deleteOne(x, y) {
+  if (!editable()) {
+    note("Editing is only at second 0.");
+    return;
+  }
+  const stack = layout.cells[cellKey(x, y)];
+  if (!stack || stack.length === 0) {
+    note("That cell is empty.");
+    return;
+  }
+  withHistory(() => removeTop(layout, x, y));
+  retimeline();
+}
+
+function resetPlayhead() {
+  playing = false;
+  playButton.textContent = "Play";
+  index = 0;
+  syncTimeline();
+  paint();
+}
+
+function clearBench() {
+  layout = emptyWorld();
+  conditions = { ...DEFAULT_CONDITIONS };
+  appliedEvents = [{ second: 0, applied: DEFAULT_APPLIED_CURRENT }];
+  history = [];
+  selection = null;
+  copyBuffer = null;
+  inletArm = null;
+  armed = null;
+  ghost = null;
+  tool = "place";
+  camera = { x: 0.5, y: 0.5, zoom: 1 };
+  stagePanel.dataset.tool = "place";
+  for (const item of document.querySelectorAll("[data-tool]")) {
+    item.setAttribute("aria-pressed", "false");
+  }
+  writeConditionInputs();
+  currentNum.value = formatCurrent(DEFAULT_APPLIED_CURRENT);
+  currentRange.value = String(DEFAULT_APPLIED_CURRENT);
+  syncUndo();
+  syncBlueprints();
+  retimeline();
+  note("Cleared.");
 }
 
 currentRange.addEventListener("input", () => {
@@ -1309,19 +1391,7 @@ lattice.addEventListener("pointerdown", (event) => {
   const rect = lattice.getBoundingClientRect();
   const local = { x: event.clientX - rect.left, y: event.clientY - rect.top };
   const cell = cellAt(local.x, local.y);
-  if (inletArm && (event.button === 0 || event.button === 2)) {
-    event.preventDefault();
-    pointer = {
-      id: event.pointerId,
-      button: event.button,
-      x: event.clientX,
-      y: event.clientY,
-      cell,
-      moved: false,
-      inlet: true,
-    };
-    return;
-  }
+  const pan = event.button === 0 && event.shiftKey;
   pointer = {
     id: event.pointerId,
     button: event.button,
@@ -1329,15 +1399,13 @@ lattice.addEventListener("pointerdown", (event) => {
     y: event.clientY,
     cell,
     moved: false,
-    pan: event.button === 1 || space || tool === "pan",
-    select: tool === "select" && event.button === 0 && !space,
+    pan,
+    select: tool === "select" && event.button === 0 && !pan && !inletArm,
+    inlet: Boolean(inletArm) && event.button === 0 && !pan,
+    mark: MARKS.includes(tool) && event.button === 0 && !pan && !inletArm && !armed,
   };
-  if (event.button === 2) {
-    event.preventDefault();
-    disarm();
-    return;
-  }
-  if (pointer.pan) stagePanel.classList.add("panning");
+  if (event.button === 2) event.preventDefault();
+  if (pan) stagePanel.classList.add("panning");
 });
 
 lattice.addEventListener("pointermove", (event) => {
@@ -1362,8 +1430,9 @@ lattice.addEventListener("pointermove", (event) => {
   } else if (
     pointer.moved &&
     pointer.button === 0 &&
+    !pointer.pan &&
     !armed &&
-    (tool === "place" || tool === "erase" || MARKS.includes(tool))
+    (tool === "place" || pointer.mark)
   ) {
     const key = cellKey(hover.x, hover.y);
     if (pointer.last !== key) {
@@ -1384,6 +1453,14 @@ lattice.addEventListener("pointerup", (event) => {
   const cell = hover || pointer.cell;
   pointer = null;
   stagePanel.classList.remove("panning");
+  if (event.button === 2 && !moved && cell) {
+    if (armed) {
+      disarm();
+      return;
+    }
+    deleteOne(cell.x, cell.y);
+    return;
+  }
   if (inlet && !moved && cell) {
     placeInlet(inletArm, { x: cell.x, y: cell.y });
     return;
@@ -1396,7 +1473,7 @@ lattice.addEventListener("pointerup", (event) => {
     paint();
     return;
   }
-  if (event.button === 0 && cell && !moved) applyTool(cell.x, cell.y);
+  if (event.button === 0 && !pan && cell && !moved) applyTool(cell.x, cell.y);
 });
 
 lattice.addEventListener("pointerleave", () => {
@@ -1409,6 +1486,7 @@ lattice.addEventListener("pointerleave", () => {
 lattice.addEventListener("contextmenu", (event) => event.preventDefault());
 
 lattice.addEventListener("wheel", (event) => {
+  if (!event.shiftKey) return;
   event.preventDefault();
   const rect = lattice.getBoundingClientRect();
   const local = { x: event.clientX - rect.left, y: event.clientY - rect.top };
@@ -1422,10 +1500,7 @@ lattice.addEventListener("wheel", (event) => {
 }, { passive: false });
 
 window.addEventListener("keydown", (event) => {
-  if (event.code === "Space" && event.target === document.body) {
-    event.preventDefault();
-    space = true;
-  }
+  if (event.key === "Shift") stagePanel.classList.add("shift");
   if (event.key === "Escape") {
     if (inletArm) {
       inletArm = null;
@@ -1436,9 +1511,19 @@ window.addEventListener("keydown", (event) => {
     disarm();
   }
   const typing = event.target && (event.target.tagName === "INPUT" || event.target.tagName === "TEXTAREA" || event.target.tagName === "SELECT");
-  if (!typing && (event.ctrlKey || event.metaKey) && event.code === "KeyZ" && !event.shiftKey) {
+  if (!typing && (event.ctrlKey || event.metaKey) && !event.shiftKey && event.code === "KeyZ") {
     event.preventDefault();
     undo();
+    return;
+  }
+  if (!typing && (event.ctrlKey || event.metaKey) && !event.shiftKey && event.code === "KeyX") {
+    event.preventDefault();
+    cutSelection();
+    return;
+  }
+  if (!typing && (event.ctrlKey || event.metaKey) && !event.shiftKey && event.code === "KeyC") {
+    event.preventDefault();
+    copySelection();
     return;
   }
   if (!typing && (event.key === "Delete" || event.key === "Backspace") && selection && editable()) {
@@ -1455,8 +1540,10 @@ window.addEventListener("keydown", (event) => {
 });
 
 window.addEventListener("keyup", (event) => {
-  if (event.code === "Space") space = false;
+  if (event.key === "Shift") stagePanel.classList.remove("shift");
 });
+
+window.addEventListener("blur", () => stagePanel.classList.remove("shift"));
 
 window.addEventListener("resize", () => paint());
 new ResizeObserver(() => paint()).observe(lattice);

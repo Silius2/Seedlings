@@ -2,7 +2,9 @@ Run `python3 -m http.server 8765` from the `apps` folder and open `http://127.0.
 
 This is the component printing bench. One molecule is one square on an infinite lattice. Pick a molecule in the chemistry panel and place it. Posted conditions match the chemistry bench: temperature, pressure, electromagnetic pin, and mass scale, each with a scale on the scrollbar. Failure numbers are the tightest envelopes of the molecules on the lattice, plus electrical breakdown and shock. Adding or removing a molecule updates those numbers.
 
-The timeline under the lattice plays at 1×, 2×, 4×, and 8×, out to 600 seconds. The left end is the initial state and the right end is the last simulated second. Editing tiles is only at second 0. Changing the conditions or the layout clears later seconds. Undo puts the lattice back, from the Undo button or Ctrl+Z (Cmd+Z on a Mac). Copy on the lattice copies the selection.
+The timeline under the lattice plays at 1×, 2×, 4×, and 8×, out to 600 seconds. The left end is the initial state and the right end is the last simulated second. Editing tiles is only at second 0. Changing the conditions or the layout clears later seconds. Reset, to the left of Play, goes back to second 0 and keeps the later seconds. Clear, at the top of the lattice, puts the working component back to an empty start. Undo puts a lattice edit back, from the Undo button or Ctrl+Z (Cmd+Z on a Mac). Cut and Copy use Ctrl+X and Ctrl+C.
+
+Left click places the picked molecule. Right click deletes one tile, unless a blueprint is armed, in which case it only deselects. Shift and left click pans. The wheel zooms only while Shift is held.
 
 Electricity, warp, strange matter, and flux sit under the timeline. Electricity is the applied current. Warp, Strange, and Flux each arm one inlet: a lattice click places it and the button stays selected, the same button again removes it, and a click anywhere else only puts the button down. Changing one of these while the run is playing marks that second. If the playhead is earlier, that second becomes the end and the run continues from there.
 

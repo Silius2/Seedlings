@@ -19,21 +19,20 @@
         <section class="panel stage-panel" aria-labelledby="lattice-title">
           <div class="panel-head">
             <h2 id="lattice-title">Lattice</h2>
-            <p id="lattice-mode" class="hint">Second 0. Editing is open.</p>
+            <button type="button" id="clear-lattice" class="reset">Clear</button>
           </div>
+          <p id="lattice-mode" class="hint">Second 0. Editing is open.</p>
           <div class="toolbar" role="toolbar" aria-label="Lattice tools">
-            <button type="button" data-tool="pan" aria-pressed="false">Pan</button>
-            <button type="button" data-tool="place" aria-pressed="true">Place</button>
-            <button type="button" data-tool="erase" aria-pressed="false">Erase</button>
             <button type="button" data-tool="select" aria-pressed="false">Select</button>
             <button type="button" id="undo" title="Undo (Ctrl+Z)" disabled>Undo</button>
-            <button type="button" id="lattice-copy">Copy</button>
+            <button type="button" id="lattice-cut" title="Cut (Ctrl+X)">Cut</button>
+            <button type="button" id="lattice-copy" title="Copy (Ctrl+C)">Copy</button>
             <span class="tool-gap" aria-hidden="true"></span>
             <button type="button" data-tool="warp" aria-pressed="false" title="Flood mark, stored and not simulated">Warp mark</button>
             <button type="button" data-tool="strange" aria-pressed="false" title="Flood mark, stored and not simulated">Strange mark</button>
             <button type="button" data-tool="flux" aria-pressed="false" title="Flood mark, stored and not simulated">Flux mark</button>
           </div>
-          <p class="hint">Flood marks are stored on the cell and are not simulated. Scroll to zoom. Space or Pan drags the lattice. The cross at (0,0) is where electricity enters.</p>
+          <p class="hint">Left click places. Right click deletes one tile, or only deselects when a blueprint or copy is armed. Shift and left click pans. Shift and the wheel zooms. Flood marks are stored on the cell and are not simulated. The cross at (0,0) is where electricity enters.</p>
           <div class="stage">
             <canvas id="lattice" aria-label="Infinite component lattice"></canvas>
           </div>
@@ -42,6 +41,7 @@
 
           <div class="timeline" aria-label="Simulation timeline">
             <div class="timeline-top">
+              <button type="button" id="reset-play">Reset</button>
               <button type="button" id="play">Play</button>
               <div class="speeds" role="group" aria-label="Simulation speed">
                 <button type="button" data-speed="1" aria-pressed="true">1×</button>

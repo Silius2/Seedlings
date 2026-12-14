@@ -139,6 +139,7 @@ h2 { color: #e4c39a; }
 .blueprint-tools button,
 .new-folder button,
 #play,
+#reset-play,
 #open-chemistry,
 .reset {
   background: #1a1612;
@@ -161,6 +162,7 @@ h2 { color: #e4c39a; }
 .blueprint-tools button:hover,
 .inlet-tools button:hover,
 #play:hover,
+#reset-play:hover,
 #open-chemistry:hover,
 .reset:hover { color: var(--ink); border-color: var(--copper); }
 
@@ -189,7 +191,7 @@ h2 { color: #e4c39a; }
   touch-action: none;
 }
 
-.stage-panel[data-tool="pan"] #lattice,
+.stage-panel.shift #lattice,
 .stage-panel.panning #lattice { cursor: grab; }
 
 .preview-stage { height: 220px; }
