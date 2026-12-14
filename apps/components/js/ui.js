@@ -1,4 +1,12 @@
-import { VECTOR_FIELDS, band } from "../../chemistry/js/atlas.js";
+import {
+  ELEMENTS,
+  ELEMENTS_BY_ID,
+  FAMILIES,
+  FAMILY_ORDER,
+  SHARED_MOLECULES,
+  VECTOR_FIELDS,
+  band,
+} from "../../chemistry/js/atlas.js";
 import { buildGeometry } from "../../chemistry/js/geometry.js";
 import { mountPreview } from "../../chemistry/js/preview.js";
 import {
@@ -10,10 +18,14 @@ import {
   DEFAULT_CONDITIONS,
   POWERED_AT,
   behaviourOf,
-  moleculeCatalog,
+  rowsFromChoice,
+  rowsFromCounts,
 } from "./matter.js";
 import {
+  APPLIED_CURRENT_MAX,
+  DEFAULT_APPLIED_CURRENT,
   FRAME_CAP,
+  INLET_KINDS,
   addTile,
   assess,
   cellForces,
@@ -24,6 +36,7 @@ import {
   parseKey,
   removeTop,
   selectionStamp,
+  setInlet,
   stampAt,
   step,
   toggleMark,
@@ -49,6 +62,13 @@ const overlay = document.querySelector("#chemistry-overlay");
 const chemistryFrame = document.querySelector("#chemistry-frame");
 const moleculeList = document.querySelector("#molecule-list");
 const moleculeSearch = document.querySelector("#molecule-search");
+const moleculeFamily = document.querySelector("#molecule-family");
+const moleculeSort = document.querySelector("#molecule-sort");
+const undoButton = document.querySelector("#undo");
+const currentRange = document.querySelector("#current");
+const currentNum = document.querySelector("#current-num");
+const currentReadout = document.querySelector("#current-readout");
+const stampsEl = document.querySelector("#stamps");
 const blueprintList = document.querySelector("#blueprint-list");
 const blueprintSearch = document.querySelector("#blueprint-search");
 const folderList = document.querySelector("#folder-list");
@@ -79,7 +99,13 @@ let panning = false;
 let brush = null;
 let previewKey = "";
 let catalogQuery = "";
+let catalogSource = "all";
 let blueprintQuery = "";
+let history = [];
+let appliedEvents = [{ second: 0, applied: DEFAULT_APPLIED_CURRENT }];
+let stampList = [];
+let inletArm = null;
+let openTabs = null;
 let folders = [{ id: "bench", name: "Bench" }];
 let folderId = "bench";
 let blueprints = [];
@@ -140,6 +166,21 @@ function sameConditions(a, b) {
   return a.temperature === b.temperature && a.pressure === b.pressure && a.electromagnetic === b.electromagnetic && a.massScale === b.massScale;
 }
 
+const SUBSCRIPT = ["₀", "₁", "₂", "₃", "₄", "₅", "₆", "₇", "₈", "₉"];
+const INLET_COLOR = { warp: "#b48cff", strange: "#e07070", flux: "#7dcea0" };
+const INLET_LETTER = { warp: "W", strange: "S", flux: "F" };
+
+function subscript(value) {
+  return String(value).replace(/\d/g, (digit) => SUBSCRIPT[digit]);
+}
+
+function formulaOfCounts(counts) {
+  return Object.keys(counts)
+    .sort((a, b) => ELEMENTS_BY_ID[a].name.localeCompare(ELEMENTS_BY_ID[b].name))
+    .map((id) => `${ELEMENTS_BY_ID[id].name}${counts[id] > 1 ? subscript(counts[id]) : ""}`)
+    .join(" · ");
+}
+
 function loadPrivate() {
   try {
     const parsed = JSON.parse(localStorage.getItem(PRIVATE_KEY) || "[]");
@@ -149,8 +190,72 @@ function loadPrivate() {
   }
 }
 
+function dominantFamily(counts) {
+  let bestId = "";
+  let bestCount = -1;
+  for (const [id, count] of Object.entries(counts)) {
+    const name = ELEMENTS_BY_ID[id]?.name || id;
+    const bestName = bestId ? ELEMENTS_BY_ID[bestId].name : "";
+    if (count > bestCount || (count === bestCount && name.localeCompare(bestName) < 0)) {
+      bestId = id;
+      bestCount = count;
+    }
+  }
+  return ELEMENTS_BY_ID[bestId]?.family || "";
+}
+
 function catalog() {
-  return moleculeCatalog(loadPrivate());
+  const saved = loadPrivate().map((item) => {
+    const rows = rowsFromChoice(item.choice);
+    if (!rows) return null;
+    const counts = {};
+    for (const row of rows) counts[row.elementId] = (counts[row.elementId] || 0) + row.count;
+    const family = dominantFamily(counts);
+    return {
+      id: `yours:${item.name}:${item.choice}`,
+      choice: item.choice,
+      name: item.name,
+      formula: item.formula || formulaOfCounts(counts),
+      note: item.description || "",
+      kind: "yours",
+      source: "yours",
+      family,
+      category: "Yours",
+      text: `${item.name} ${item.description || ""} ${item.formula || ""}`,
+      rows,
+    };
+  }).filter(Boolean);
+  const shared = SHARED_MOLECULES.map((molecule) => {
+    const formula = formulaOfCounts(molecule.counts);
+    const family = dominantFamily(molecule.counts);
+    return {
+      id: molecule.id,
+      choice: molecule.id,
+      name: molecule.name,
+      formula,
+      note: molecule.notes[0] || "",
+      kind: "shared",
+      source: "shared",
+      family,
+      category: FAMILIES[family]?.name || "Shared",
+      text: `${molecule.name} ${formula} ${molecule.notes.join(" ")}`,
+      rows: rowsFromCounts(molecule.counts),
+    };
+  });
+  const elemental = ELEMENTS.map((element) => ({
+    id: `native:${element.id}`,
+    choice: `native:${element.id}`,
+    name: element.name,
+    formula: element.name,
+    note: element.memorable,
+    kind: "element",
+    source: "element",
+    family: element.family,
+    category: FAMILIES[element.family]?.name || "Elemental",
+    text: `${element.name} ${element.epithet} ${element.memorable}`,
+    rows: rowsFromChoice(`native:${element.id}`),
+  }));
+  return [...saved, ...shared, ...elemental];
 }
 
 function editable() {
@@ -167,12 +272,32 @@ function normalizeTemps(world) {
   }
 }
 
+function appliedAt(second) {
+  let value = DEFAULT_APPLIED_CURRENT;
+  for (const event of appliedEvents) {
+    if (event.second <= second) value = event.applied;
+  }
+  return value;
+}
+
+function currentApplied() {
+  const value = Number(currentNum.value);
+  return clamp(Number.isFinite(value) ? value : DEFAULT_APPLIED_CURRENT, 0, APPLIED_CURRENT_MAX);
+}
+
+function formatCurrent(value) {
+  return Number(value).toFixed(2);
+}
+
 function retimeline() {
   playing = false;
   playButton.textContent = "Play";
   normalizeTemps(layout);
+  const applied = currentApplied();
+  appliedEvents = [{ second: 0, applied }];
+  stampList = [];
   const world = cloneWorld(layout);
-  const report = assess(world, conditions);
+  const report = assess(world, conditions, { applied });
   frames = [{ second: 0, world, ...report }];
   index = 0;
   syncTimeline();
@@ -181,6 +306,107 @@ function retimeline() {
   syncAssay();
   paint();
   persist();
+}
+
+function rememberLayout() {
+  history.push(cloneWorld(layout));
+  if (history.length > 100) history.shift();
+  syncUndo();
+}
+
+function syncUndo() {
+  undoButton.disabled = history.length === 0;
+}
+
+function undo() {
+  if (history.length === 0) {
+    note("Nothing to undo.");
+    return;
+  }
+  layout = history.pop();
+  syncUndo();
+  retimeline();
+  note("Undid the last lattice edit.");
+}
+
+function withHistory(mutate) {
+  if (pointer && pointer.remembered) {
+    mutate();
+    return;
+  }
+  rememberLayout();
+  if (pointer) pointer.remembered = true;
+  mutate();
+}
+
+function addStamp(second, kind) {
+  let stamp = stampList.find((item) => item.second === second);
+  if (!stamp) {
+    stamp = { second, kinds: [] };
+    stampList.push(stamp);
+    stampList.sort((a, b) => a.second - b.second);
+  }
+  if (!stamp.kinds.includes(kind)) stamp.kinds.push(kind);
+}
+
+function ensurePlaying() {
+  if (playing) return;
+  playing = true;
+  playButton.textContent = "Pause";
+  playStamp = 0;
+  playAccum = 0;
+  playFrame = requestAnimationFrame(playLoop);
+}
+
+function rewriteFromPlayhead(kind, { resume, reassess, applied }) {
+  const second = frames[index].second;
+  const atEnd = index >= frames.length - 1;
+  const running = playing;
+  const marked = running || frames.length > 1 || second > 0;
+  if (!atEnd) frames = frames.slice(0, index + 1);
+  stampList = stampList.filter((stamp) => stamp.second <= second);
+  if (applied === undefined) {
+    appliedEvents = appliedEvents.filter((event) => event.second <= second);
+  } else {
+    appliedEvents = appliedEvents.filter((event) => event.second < second);
+    appliedEvents.push({ second, applied });
+  }
+  if (marked) addStamp(second, kind);
+  if (reassess) {
+    const frame = frames[index];
+    const report = assess(frame.world, conditions, { applied: appliedAt(second) });
+    frame.potentials = report.potentials;
+    frame.failures = report.failures;
+    frame.unusable = report.unusable;
+    frame.supply = report.supply;
+  }
+  syncTimeline();
+  paint();
+  persist();
+  if (resume && (!atEnd || running)) ensurePlaying();
+}
+
+function commitApplied(value, { resume }) {
+  const next = clamp(value, 0, APPLIED_CURRENT_MAX);
+  const second = frames[index] ? frames[index].second : 0;
+  if (Math.abs(appliedAt(second) - next) < 1e-9) return;
+  currentNum.value = formatCurrent(next);
+  currentRange.value = String(next);
+  rewriteFromPlayhead("electricity", { resume, reassess: true, applied: next });
+}
+
+function inletLabel(kind) {
+  if (kind === "strange") return "Strange";
+  return kind[0].toUpperCase() + kind.slice(1);
+}
+
+function placeInlet(kind, cell) {
+  if (index === 0) {
+    rememberLayout();
+    setInlet(layout, kind, cell);
+  }
+  setInlet(frames[index].world, kind, cell);
+  rewriteFromPlayhead(kind, { resume: true, reassess: false });
 }
 
 function roleText(trait) {
@@ -194,30 +420,45 @@ function roleText(trait) {
 
 function syncCatalog() {
   const scroll = moleculeList.scrollTop;
+  const seen = [...moleculeList.querySelectorAll("details")];
+  if (seen.length) openTabs = new Map(seen.map((details) => [details.dataset.group, details.open]));
   const query = catalogQuery.trim().toLowerCase();
-  const groups = [
-    ["yours", "Yours"],
-    ["shared", "Shared"],
-    ["element", "Elemental"],
-  ];
-  const html = groups.map(([kind, label]) => {
-    const items = catalog().filter((entry) => {
-      if (entry.kind !== kind) return false;
-      const hay = `${entry.name} ${entry.formula} ${entry.note}`.toLowerCase();
-      return !query || hay.includes(query);
-    });
-    if (items.length === 0) return "";
-    const rows = items.map((entry) => {
-      const trait = behaviourOf(entry.rows, conditions);
-      const pressed = brush && brush.id === entry.id;
-      return `<button type="button" class="row" data-molecule="${esc(entry.id)}" aria-pressed="${pressed ? "true" : "false"}">
-        <span><strong>${esc(entry.name)}</strong><span class="kind">${esc(entry.kind === "element" ? "Elemental" : entry.kind)}</span></span>
-        <span class="meta">${esc(roleText(trait))}</span>
-      </button>`;
-    }).join("");
-    return `<p class="kind">${label}</p>${rows}`;
-  }).join("");
-  moleculeList.innerHTML = html || `<p class="hint">No molecules match.</p>`;
+  const family = moleculeFamily.value;
+  const sortKey = moleculeSort.value === "formula" ? "formula" : "name";
+  const entries = catalog().filter((entry) => {
+    if (catalogSource === "yours" && entry.source !== "yours") return false;
+    if (catalogSource === "shared" && entry.source !== "shared") return false;
+    if (family && entry.family !== family) return false;
+    return !query || entry.text.toLowerCase().includes(query);
+  });
+  const categories = [];
+  for (const entry of entries) {
+    let group = categories.find((item) => item.name === entry.category);
+    if (!group) {
+      group = { name: entry.category, entries: [] };
+      categories.push(group);
+    }
+    group.entries.push(entry);
+  }
+  const order = ["Yours", ...FAMILY_ORDER.map((id) => FAMILIES[id].name)];
+  categories.sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name));
+  for (const group of categories) {
+    group.entries.sort((a, b) => a[sortKey].localeCompare(b[sortKey]));
+  }
+  moleculeList.innerHTML = categories.map((group) => {
+    const remembered = openTabs ? openTabs.get(group.name) : undefined;
+    const open = query || family || remembered === true || (remembered === undefined && (group.name === "Yours" || catalogSource === "yours"));
+    return `<details data-group="${esc(group.name)}" ${open ? "open" : ""}>
+      <summary>${esc(group.name)} <span class="hint">${group.entries.length}</span></summary>
+      <ul class="catalog-items">${group.entries.map((entry) => {
+        const pressed = brush && brush.id === entry.id;
+        return `<li><button type="button" data-molecule="${esc(entry.id)}" aria-pressed="${pressed ? "true" : "false"}">
+          <strong>${esc(entry.name)}</strong>
+          <span>${esc(entry.formula)}</span>
+        </button></li>`;
+      }).join("")}</ul>
+    </details>`;
+  }).join("") || `<p class="hint">No molecules match. Save one on the chemistry bench, or clear the filters.</p>`;
   moleculeList.scrollTop = scroll;
 }
 
@@ -357,6 +598,35 @@ function syncTimeline() {
     usability.className = "banner ok";
     usability.textContent = "Holding. No molecule has hit a failure condition.";
   }
+  syncInputs();
+}
+
+function syncInputs() {
+  const frame = viewed();
+  const second = frame ? frame.second : 0;
+  const applied = appliedAt(second);
+  if (document.activeElement !== currentNum) currentNum.value = formatCurrent(applied);
+  if (document.activeElement !== currentRange) currentRange.value = String(applied);
+  const supply = frame ? frame.supply : null;
+  if (!supply) {
+    currentReadout.textContent = "Current on (0,0) follows the conductive tile there.";
+  } else if (supply.outflow > 1e-9) {
+    currentReadout.innerHTML = `Current on (0,0) is <b>${formatCurrent(supply.originCurrent)}</b>, above the applied <b>${formatCurrent(supply.applied)}</b>, so <b>${formatCurrent(supply.outflow)}</b> flows out.`;
+  } else if (supply.originCurrent > 0) {
+    currentReadout.innerHTML = `Current on (0,0) is <b>${formatCurrent(supply.originCurrent)}</b>. Applied <b>${formatCurrent(supply.applied)}</b>, so current enters.`;
+  } else {
+    currentReadout.innerHTML = `No current on (0,0). Applied <b>${formatCurrent(supply.applied)}</b>.`;
+  }
+  const last = Math.max(0, frames.length - 1);
+  stampsEl.innerHTML = stampList.map((stamp) => {
+    const at = last === 0 ? 0 : (stamp.second / last) * 100;
+    return `<i style="left:${at}%" title="Second ${stamp.second}: ${esc(stamp.kinds.join(", "))}"></i>`;
+  }).join("");
+  for (const button of document.querySelectorAll("[data-inlet]")) {
+    const placed = Boolean(frame?.world.inlets?.[button.dataset.inlet]);
+    button.setAttribute("aria-pressed", inletArm === button.dataset.inlet ? "true" : "false");
+    button.dataset.placed = placed ? "true" : "false";
+  }
 }
 
 function tileSize() {
@@ -485,6 +755,27 @@ function paint() {
     drawStack(x, y, [], 1);
   }
 
+  function drawInlet(kind, cell, alpha) {
+    if (!cell) return;
+    if (cell.x < x0 || cell.x > x1 || cell.y < y0 || cell.y > y1) return;
+    const corner = origin(cell.x, cell.y);
+    latticeCtx.save();
+    latticeCtx.globalAlpha = alpha;
+    latticeCtx.strokeStyle = INLET_COLOR[kind];
+    latticeCtx.lineWidth = 2;
+    latticeCtx.strokeRect(corner.sx + 2, corner.sy + 2, size - 4, size - 4);
+    latticeCtx.fillStyle = INLET_COLOR[kind];
+    latticeCtx.font = "12px ui-monospace, Menlo, Consolas, monospace";
+    latticeCtx.textAlign = "left";
+    latticeCtx.textBaseline = "top";
+    latticeCtx.fillText(INLET_LETTER[kind], corner.sx + 5, corner.sy + 4);
+    latticeCtx.restore();
+  }
+
+  const inlets = world.inlets || {};
+  for (const kind of INLET_KINDS) drawInlet(kind, inlets[kind], 1);
+  if (inletArm && hover) drawInlet(inletArm, hover, 0.45);
+
   if (ghost && armed) {
     latticeCtx.save();
     latticeCtx.globalAlpha = 0.45;
@@ -515,6 +806,10 @@ function paint() {
 
 function syncStatus() {
   if (!hover) {
+    if (inletArm) {
+      statusLine.textContent = `${inletLabel(inletArm)} is armed. Click the lattice to place it. Click ${inletLabel(inletArm)} again to remove it.`;
+      return;
+    }
     statusLine.textContent = armed ? `Placing ${armed.name}. Left click stamps it. Right click deselects.` : "Hover the lattice.";
     return;
   }
@@ -523,6 +818,11 @@ function syncStatus() {
   const names = stack.map((tile) => tile.name).join(" / ") || "empty";
   const potential = frame.potentials[cellKey(hover.x, hover.y)];
   const bits = [`(${hover.x}, ${hover.y})`, names];
+  const here = INLET_KINDS.filter((kind) => {
+    const inlet = frame.world.inlets?.[kind];
+    return inlet && inlet.x === hover.x && inlet.y === hover.y;
+  });
+  if (here.length) bits.push(here.map(inletLabel).join(", "));
   if (stack.length) bits.push(`${stack[stack.length - 1].temperature.toFixed(1)} K`);
   if (potential) bits.push(`φ ${potential.toFixed(2)}`);
   if (stack.length >= 2) {
@@ -532,6 +832,7 @@ function syncStatus() {
     bits.push(forces.hold > forces.apart ? "held" : "will shed");
   }
   if (armed) bits.push(`placing ${armed.name}`);
+  if (inletArm) bits.push(`${inletLabel(inletArm)} armed`);
   statusLine.textContent = bits.join(" · ");
 }
 
@@ -577,7 +878,7 @@ function placeArmed(x, y) {
     note("Editing is only at second 0.");
     return;
   }
-  stampAt(layout, x, y, armed, conditions.temperature);
+  withHistory(() => stampAt(layout, x, y, armed, conditions.temperature));
   retimeline();
 }
 
@@ -595,22 +896,22 @@ function applyTool(x, y) {
       note("Pick a molecule in the chemistry panel.");
       return;
     }
-    addTile(layout, x, y, {
+    withHistory(() => addTile(layout, x, y, {
       moleculeId: brush.id,
       name: brush.name,
       rows: brush.rows,
       temperature: conditions.temperature,
-    });
+    }));
     retimeline();
     return;
   }
   if (tool === "erase") {
-    removeTop(layout, x, y);
+    withHistory(() => removeTop(layout, x, y));
     retimeline();
     return;
   }
   if (MARKS.includes(tool)) {
-    toggleMark(layout, x, y, tool);
+    withHistory(() => toggleMark(layout, x, y, tool));
     retimeline();
     return;
   }
@@ -630,6 +931,7 @@ function persist() {
     tool,
     brush: brush ? { id: brush.id, name: brush.name, kind: brush.kind, note: brush.note, rows: brush.rows } : null,
     camera,
+    applied: appliedAt(0),
   };
   localStorage.setItem(STORE_KEY, JSON.stringify(payload));
 }
@@ -646,6 +948,10 @@ function restore() {
     if (saved.tool) tool = saved.tool;
     if (saved.brush && Array.isArray(saved.brush.rows)) brush = saved.brush;
     if (saved.camera) camera = { ...camera, ...saved.camera };
+    if (Number.isFinite(Number(saved.applied))) {
+      appliedEvents = [{ second: 0, applied: clamp(Number(saved.applied), 0, APPLIED_CURRENT_MAX) }];
+    }
+    if (!layout.inlets) layout.inlets = { warp: null, strange: null, flux: null };
   } catch {
     layout = emptyWorld();
   }
@@ -760,8 +1066,15 @@ function advance() {
     return;
   }
   const last = frames[frames.length - 1];
-  const done = step(last.world, conditions, last.second + 1);
-  frames.push({ second: last.second + 1, world: done.world, potentials: done.potentials, failures: done.failures, unusable: done.unusable });
+  const done = step(last.world, conditions, last.second + 1, { applied: appliedAt(last.second) });
+  frames.push({
+    second: last.second + 1,
+    world: done.world,
+    potentials: done.potentials,
+    failures: done.failures,
+    unusable: done.unusable,
+    supply: done.supply,
+  });
   index = frames.length - 1;
   syncTimeline();
   paint();
@@ -807,11 +1120,90 @@ moleculeSearch.addEventListener("input", () => {
   syncCatalog();
 });
 
+document.querySelector("#chemistry-title").closest("section").addEventListener("click", (event) => {
+  const chip = event.target.closest("[data-source]");
+  if (!chip || !chip.closest(".chips")) return;
+  catalogSource = chip.dataset.source;
+  for (const button of chip.parentElement.querySelectorAll("[data-source]")) {
+    button.setAttribute("aria-pressed", button === chip ? "true" : "false");
+  }
+  syncCatalog();
+});
+
+moleculeFamily.addEventListener("change", () => syncCatalog());
+moleculeSort.addEventListener("change", () => syncCatalog());
+
 moleculeList.addEventListener("click", (event) => {
   const button = event.target.closest("[data-molecule]");
   if (!button) return;
   pickBrush(button.dataset.molecule);
 });
+
+undoButton.addEventListener("click", () => undo());
+
+document.querySelector("#lattice-copy").addEventListener("click", () => copySelection());
+
+function copySelection() {
+  const stamp = currentSelectionStamp();
+  if (!stamp || (stamp.tiles.length === 0 && stamp.marks.length === 0)) {
+    note("Select cells that hold tiles or marks.");
+    return;
+  }
+  copyBuffer = stamp;
+  arm(stamp, "Copied selection", "");
+  note("Copied. Hover to preview, left click to place, right click to deselect.");
+}
+
+currentRange.addEventListener("input", () => {
+  currentNum.value = formatCurrent(currentRange.value);
+  const midRun = index < frames.length - 1;
+  commitApplied(Number(currentRange.value), { resume: playing || midRun });
+});
+
+currentRange.addEventListener("change", () => {
+  commitApplied(Number(currentRange.value), { resume: true });
+});
+
+currentNum.addEventListener("change", () => {
+  const value = clamp(Number(currentNum.value), 0, APPLIED_CURRENT_MAX);
+  currentNum.value = formatCurrent(value);
+  currentRange.value = String(value);
+  commitApplied(value, { resume: true });
+});
+
+document.querySelector(".inlet-tools").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-inlet]");
+  if (!button) return;
+  const kind = button.dataset.inlet;
+  if (inletArm === kind) {
+    inletArm = null;
+    const existing = viewed().world.inlets?.[kind];
+    if (existing) placeInlet(kind, null);
+    else {
+      syncInputs();
+      paint();
+    }
+    return;
+  }
+  inletArm = kind;
+  disarm();
+  syncInputs();
+  note(`${inletLabel(kind)} is armed. Click the lattice to place it. Click ${inletLabel(kind)} again to remove it.`);
+});
+
+document.addEventListener("pointerdown", (event) => {
+  if (!inletArm) return;
+  if (!(event.target instanceof Element)) return;
+  if (event.target.closest("#lattice")) return;
+  const button = event.target.closest("[data-inlet]");
+  if (button && button.dataset.inlet === inletArm) return;
+  event.preventDefault();
+  event.stopPropagation();
+  inletArm = null;
+  syncInputs();
+  paint();
+  note("Inlet put down. A placed inlet stays until its button is clicked again.");
+}, true);
 
 document.querySelector("#open-chemistry").addEventListener("click", () => {
   playing = false;
@@ -851,16 +1243,7 @@ document.querySelector("#store-blueprint").addEventListener("click", () => {
   persist();
 });
 
-document.querySelector("#copy-selection").addEventListener("click", () => {
-  const stamp = currentSelectionStamp();
-  if (!stamp || (stamp.tiles.length === 0 && stamp.marks.length === 0)) {
-    note("Select cells that hold tiles or marks.");
-    return;
-  }
-  copyBuffer = stamp;
-  arm(stamp, "Copied selection", "");
-  note("Copied. Hover to preview, left click to place, right click to deselect.");
-});
+document.querySelector("#copy-selection").addEventListener("click", () => copySelection());
 
 document.querySelector("#paste-selection").addEventListener("click", () => {
   if (!copyBuffer) {
@@ -926,6 +1309,19 @@ lattice.addEventListener("pointerdown", (event) => {
   const rect = lattice.getBoundingClientRect();
   const local = { x: event.clientX - rect.left, y: event.clientY - rect.top };
   const cell = cellAt(local.x, local.y);
+  if (inletArm && (event.button === 0 || event.button === 2)) {
+    event.preventDefault();
+    pointer = {
+      id: event.pointerId,
+      button: event.button,
+      x: event.clientX,
+      y: event.clientY,
+      cell,
+      moved: false,
+      inlet: true,
+    };
+    return;
+  }
   pointer = {
     id: event.pointerId,
     button: event.button,
@@ -984,9 +1380,14 @@ lattice.addEventListener("pointerup", (event) => {
   const pan = pointer.pan;
   const moved = pointer.moved;
   const select = pointer.select;
-  const cell = pointer.button === 0 ? hover || pointer.cell : null;
+  const inlet = pointer.inlet;
+  const cell = hover || pointer.cell;
   pointer = null;
   stagePanel.classList.remove("panning");
+  if (inlet && !moved && cell) {
+    placeInlet(inletArm, { x: cell.x, y: cell.y });
+    return;
+  }
   if (pan && moved) {
     persist();
     return;
@@ -1025,9 +1426,23 @@ window.addEventListener("keydown", (event) => {
     event.preventDefault();
     space = true;
   }
-  if (event.key === "Escape") disarm();
-  const typing = event.target && (event.target.tagName === "INPUT" || event.target.tagName === "TEXTAREA");
+  if (event.key === "Escape") {
+    if (inletArm) {
+      inletArm = null;
+      syncInputs();
+      paint();
+      return;
+    }
+    disarm();
+  }
+  const typing = event.target && (event.target.tagName === "INPUT" || event.target.tagName === "TEXTAREA" || event.target.tagName === "SELECT");
+  if (!typing && (event.ctrlKey || event.metaKey) && event.code === "KeyZ" && !event.shiftKey) {
+    event.preventDefault();
+    undo();
+    return;
+  }
   if (!typing && (event.key === "Delete" || event.key === "Backspace") && selection && editable()) {
+    rememberLayout();
     const left = Math.min(selection.x0, selection.x1);
     const right = Math.max(selection.x0, selection.x1);
     const bottom = Math.min(selection.y0, selection.y1);
@@ -1054,7 +1469,13 @@ for (const item of document.querySelectorAll("[data-tool]")) {
 }
 normalizeTemps(layout);
 const world = cloneWorld(layout);
-frames = [{ second: 0, world, ...assess(world, conditions) }];
+frames = [{ second: 0, world, ...assess(world, conditions, { applied: appliedAt(0) }) }];
+moleculeFamily.insertAdjacentHTML("beforeend", FAMILY_ORDER.map((id) => `<option value="${id}">${esc(FAMILIES[id].name)}</option>`).join(""));
+document.querySelector("#scale-current").innerHTML = scaleHtml([0, 1, 2, 3, 4, 5].map((value) => ({
+  at: (value / APPLIED_CURRENT_MAX) * 100,
+  label: String(value),
+})));
+syncUndo();
 syncConditions();
 syncCatalog();
 syncAssay();

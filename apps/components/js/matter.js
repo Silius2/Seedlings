@@ -1,7 +1,7 @@
 // Tile behaviour is a deterministic function of the chemistry assay and the
 // posted conditions. The chemistry bench remains the owner of the assay.
 
-import { ELEMENTS, SHARED_BY_ID, SHARED_MOLECULES } from "../../chemistry/js/atlas.js";
+import { SHARED_BY_ID } from "../../chemistry/js/atlas.js";
 import { simulate } from "../../chemistry/js/simulate.js";
 
 export const CONDUCT_AT = 40;
@@ -125,39 +125,3 @@ export function rowsFromChoice(choice) {
   return null;
 }
 
-export function moleculeCatalog(privateList) {
-  const entries = [];
-  for (const element of ELEMENTS) {
-    entries.push({
-      id: element.nativeId,
-      name: element.name,
-      kind: "element",
-      formula: element.name,
-      note: element.memorable,
-      rows: nativeRows(element.id),
-    });
-  }
-  for (const molecule of SHARED_MOLECULES) {
-    entries.push({
-      id: molecule.id,
-      name: molecule.name,
-      kind: "shared",
-      formula: molecule.name,
-      note: molecule.notes[0] || "",
-      rows: rowsFromCounts(molecule.counts),
-    });
-  }
-  for (const item of privateList || []) {
-    const rows = rowsFromChoice(item.choice);
-    if (!rows) continue;
-    entries.push({
-      id: `yours:${item.name}:${item.choice}`,
-      name: item.name,
-      kind: "yours",
-      formula: item.formula || item.name,
-      note: item.description || "",
-      rows,
-    });
-  }
-  return entries;
-}

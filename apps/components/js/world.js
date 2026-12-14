@@ -13,8 +13,18 @@ export const DIRS = Object.freeze([
 ]);
 
 export const ENTRY_HEAT = 18;
-export const FRAME_CAP = 120;
+export const FRAME_CAP = 600;
+export const DEFAULT_APPLIED_CURRENT = 1;
+export const APPLIED_CURRENT_MAX = 5;
+export const INLET_KINDS = Object.freeze(["warp", "strange", "flux"]);
 const SOLVE_PASSES = 80;
+
+// Current on a conductive tile. λ is leakage, g the link conductance.
+// I = λφ + Σ g (φ − φ_neighbour)
+// g = 2 g_a g_b / (g_a + g_b), g_a = σ / 100
+// λ = 0.08 + 0.25 (1 − χ / 100)
+// When I(0,0) at full entry is higher than the applied current, the excess
+// flows out and every potential scales by I_applied / I(0,0).
 
 export function cellKey(x, y) {
   return `${x},${y}`;
@@ -25,23 +35,46 @@ export function parseKey(key) {
   return { x, y };
 }
 
+export function blankInlets() {
+  return { warp: null, strange: null, flux: null };
+}
+
+function copyInlets(world) {
+  const source = world.inlets || {};
+  const inlets = blankInlets();
+  for (const kind of INLET_KINDS) {
+    const inlet = source[kind];
+    if (inlet && Number.isFinite(Number(inlet.x)) && Number.isFinite(Number(inlet.y))) {
+      inlets[kind] = { x: Number(inlet.x), y: Number(inlet.y) };
+    }
+  }
+  return inlets;
+}
+
 export function emptyWorld() {
-  return { cells: {}, marks: {}, nextUid: 1 };
+  return { cells: {}, marks: {}, inlets: blankInlets(), nextUid: 1 };
+}
+
+export function setInlet(world, kind, cell) {
+  if (!INLET_KINDS.includes(kind)) return null;
+  if (!world.inlets) world.inlets = blankInlets();
+  world.inlets[kind] = cell ? { x: cell.x, y: cell.y } : null;
+  return world.inlets[kind];
 }
 
 export function cloneWorld(world) {
   const cells = {};
-  for (const [key, stack] of Object.entries(world.cells)) {
+  for (const [key, stack] of Object.entries(world.cells || {})) {
     cells[key] = stack.map((tile) => ({
       ...tile,
       rows: tile.rows.map((row) => ({ ...row })),
     }));
   }
   const marks = {};
-  for (const [key, kinds] of Object.entries(world.marks)) {
+  for (const [key, kinds] of Object.entries(world.marks || {})) {
     if (kinds && kinds.length) marks[key] = [...kinds];
   }
-  return { cells, marks, nextUid: world.nextUid || 1 };
+  return { cells, marks, inlets: copyInlets(world), nextUid: world.nextUid || 1 };
 }
 
 function sortedCellKeys(cells) {
@@ -113,7 +146,22 @@ function driverOf(stack, conditions) {
   return best ? { tile: bestTile, trait: best } : null;
 }
 
-export function solvePotentials(world, conditions) {
+function linkConductance(a, b) {
+  return (2 * a * b) / (a + b);
+}
+
+function nodeFlow(nodes, index, value, i) {
+  let flow = nodes[i].leak * value[i];
+  for (const dir of DIRS) {
+    const j = index.get(cellKey(nodes[i].x + dir.x, nodes[i].y + dir.y));
+    if (j === undefined) continue;
+    const gij = linkConductance(nodes[i].g, nodes[j].g);
+    flow += gij * (value[i] - value[j]);
+  }
+  return flow;
+}
+
+function relaxPotentials(world, conditions) {
   const nodes = [];
   for (const key of sortedCellKeys(world.cells)) {
     const driver = driverOf(world.cells[key], conditions);
@@ -134,7 +182,7 @@ export function solvePotentials(world, conditions) {
   const index = new Map(nodes.map((node, i) => [node.key, i]));
   const source = index.get("0,0");
   const potential = {};
-  if (source === undefined) return potential;
+  if (source === undefined) return { nodes, index, value: [], potential, source };
   const value = nodes.map((node) => (node.key === "0,0" ? 1 : 0));
   for (let pass = 0; pass < SOLVE_PASSES; pass += 1) {
     for (let i = 0; i < nodes.length; i += 1) {
@@ -147,7 +195,7 @@ export function solvePotentials(world, conditions) {
       for (const dir of DIRS) {
         const j = index.get(cellKey(nodes[i].x + dir.x, nodes[i].y + dir.y));
         if (j === undefined) continue;
-        const gij = (2 * nodes[i].g * nodes[j].g) / (nodes[i].g + nodes[j].g);
+        const gij = linkConductance(nodes[i].g, nodes[j].g);
         numer += gij * value[j];
         denom += gij;
       }
@@ -157,7 +205,30 @@ export function solvePotentials(world, conditions) {
   nodes.forEach((node, i) => {
     potential[node.key] = value[i];
   });
-  return potential;
+  return { nodes, index, value, potential, source };
+}
+
+export function solveSupply(world, conditions, applied = Infinity) {
+  const relaxed = relaxPotentials(world, conditions);
+  const originCurrent = relaxed.source === undefined
+    ? 0
+    : nodeFlow(relaxed.nodes, relaxed.index, relaxed.value, relaxed.source);
+  const finite = Number.isFinite(applied) ? Math.max(0, Number(applied)) : Infinity;
+  let outflow = 0;
+  let scale = 1;
+  if (originCurrent > finite) {
+    outflow = originCurrent - finite;
+    scale = originCurrent > 0 ? finite / originCurrent : 0;
+  }
+  const potentials = {};
+  for (const [key, phi] of Object.entries(relaxed.potential)) {
+    potentials[key] = phi * scale;
+  }
+  return { potentials, originCurrent, applied: finite, outflow };
+}
+
+export function solvePotentials(world, conditions, applied = Infinity) {
+  return solveSupply(world, conditions, applied).potentials;
 }
 
 function nodeByKey(world, conditions) {
@@ -415,10 +486,19 @@ export function evaluate(world, conditions, potentials) {
   return failures;
 }
 
-export function assess(world, conditions) {
-  const potentials = solvePotentials(world, conditions);
-  const failures = evaluate(world, conditions, potentials);
-  return { potentials, failures, unusable: failures.length > 0 };
+export function assess(world, conditions, supply = {}) {
+  const solved = solveSupply(world, conditions, supply.applied ?? Infinity);
+  const failures = evaluate(world, conditions, solved.potentials);
+  return {
+    potentials: solved.potentials,
+    failures,
+    unusable: failures.length > 0,
+    supply: {
+      originCurrent: solved.originCurrent,
+      applied: solved.applied,
+      outflow: solved.outflow,
+    },
+  };
 }
 
 export function failureBounds(world, conditions) {
@@ -454,22 +534,28 @@ function warmOrigin(world, potentials) {
   for (const tile of stack) tile.temperature += ENTRY_HEAT * phi;
 }
 
-export function step(world, conditions, tick) {
+export function step(world, conditions, tick, supply = {}) {
+  const applied = supply.applied ?? Infinity;
   const next = cloneWorld(world);
-  const before = solvePotentials(next, conditions);
-  warmOrigin(next, before);
+  const before = solveSupply(next, conditions, applied);
+  warmOrigin(next, before.potentials);
   exchangeTemperature(next, conditions);
-  const moves = applyMagneticMoves(next, conditions, before);
-  const breaks = resolveStacks(next, conditions, before, tick);
-  const potentials = solvePotentials(next, conditions);
-  const failures = evaluate(next, conditions, potentials);
+  const moves = applyMagneticMoves(next, conditions, before.potentials);
+  const breaks = resolveStacks(next, conditions, before.potentials, tick);
+  const after = solveSupply(next, conditions, applied);
+  const failures = evaluate(next, conditions, after.potentials);
   return {
     world: next,
-    potentials,
+    potentials: after.potentials,
     failures,
     unusable: failures.length > 0,
     moves,
     breaks,
+    supply: {
+      originCurrent: after.originCurrent,
+      applied: after.applied,
+      outflow: after.outflow,
+    },
   };
 }
 

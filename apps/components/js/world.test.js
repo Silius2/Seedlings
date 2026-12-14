@@ -1,7 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { magneticForce, neighbourPressure, stackApartForce } from "./forces.js";
-import { addTile, assess, cellForces, emptyWorld, solvePotentials, step, toggleMark } from "./world.js";
+import {
+  FRAME_CAP,
+  addTile,
+  assess,
+  cellForces,
+  emptyWorld,
+  setInlet,
+  solvePotentials,
+  solveSupply,
+  step,
+  toggleMark,
+} from "./world.js";
 
 const POST = { temperature: 290, pressure: 1, electromagnetic: 1, massScale: 1 };
 
@@ -219,6 +230,62 @@ test("flood marks are stored and do not move or count as tiles", () => {
   assert.deepEqual(done.world.marks["4,5"], ["flux", "strange", "warp"]);
   assert.equal(done.world.cells["4,5"], undefined);
   assert.equal((done.world.cells["4,4"] || []).length, 1);
+});
+
+test("the run lasts 600 seconds", () => {
+  assert.equal(FRAME_CAP, 600);
+});
+
+test("current above the applied current flows out and the field sags", () => {
+  const wire = emptyWorld();
+  put(wire, 0, 0, "Cuprel", "mol_cuprel_native", { el_cuprel: 1 });
+  put(wire, 0, 1, "Cuprel", "mol_cuprel_native", { el_cuprel: 1 });
+  put(wire, 0, 2, "Cuprel", "mol_cuprel_native", { el_cuprel: 1 });
+  const full = solveSupply(wire, POST, Infinity);
+  assert.ok(full.originCurrent > 0);
+  assert.notEqual(full.originCurrent, 100);
+  assert.equal(full.outflow, 0);
+  assert.equal(full.potentials["0,0"], 1);
+
+  const applied = full.originCurrent / 2;
+  const sag = solveSupply(wire, POST, applied);
+  assert.ok(sag.originCurrent > sag.applied);
+  assert.ok(Math.abs(sag.outflow - (sag.originCurrent - applied)) < 1e-9);
+  assert.ok(Math.abs(sag.potentials["0,0"] - 0.5) < 1e-9);
+  assert.ok(sag.potentials["0,1"] < full.potentials["0,1"]);
+
+  const open = solveSupply(wire, POST, full.originCurrent + 1);
+  assert.equal(open.outflow, 0);
+  assert.equal(open.potentials["0,0"], 1);
+});
+
+test("a dry supply lets the origin current leave and does not pull", () => {
+  const world = emptyWorld();
+  put(world, 0, 0, "Cuprel", "mol_cuprel_native", { el_cuprel: 1 });
+  put(world, 0, 2, "Dielectric", "mol_dielectric", { el_galvan: 1, el_vitrin: 1 });
+  const done = step(world, POST, 1, { applied: 0 });
+  assert.equal(done.moves.length, 0);
+  assert.ok(done.supply.originCurrent > done.supply.applied);
+  assert.ok(done.supply.outflow > 0);
+  assert.equal(done.potentials["0,0"], 0);
+  assert.deepEqual(names(done.world, 0, 2), ["Dielectric"]);
+});
+
+test("one inlet of each kind is stored and not simulated", () => {
+  const world = emptyWorld();
+  put(world, 1, 1, "Ferron", "mol_ferron_native", { el_ferron: 1 });
+  setInlet(world, "warp", { x: 2, y: 2 });
+  setInlet(world, "warp", { x: 3, y: 1 });
+  setInlet(world, "strange", { x: 0, y: 4 });
+  setInlet(world, "flux", null);
+  const done = step(world, POST, 1);
+  assert.deepEqual(done.world.inlets, {
+    warp: { x: 3, y: 1 },
+    strange: { x: 0, y: 4 },
+    flux: null,
+  });
+  assert.deepEqual(names(done.world, 1, 1), ["Ferron"]);
+  assert.equal(done.world.cells["3,1"], undefined);
 });
 
 test("step does not mutate the lattice it was given", () => {
