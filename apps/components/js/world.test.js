@@ -168,10 +168,17 @@ test("an unheld stack sheds its top onto one empty neighbour", () => {
 
 test("electricity enters only at (0,0) and thins out along a wire", () => {
   const open = emptyWorld();
-  put(open, 0, 0, "Dielectric", "mol_dielectric", { el_galvan: 1, el_vitrin: 1 });
+  put(open, 0, 0, "Ferron", "mol_ferron_native", { el_ferron: 1 });
   put(open, 0, 1, "Cuprel", "mol_cuprel_native", { el_cuprel: 1 });
   const blocked = solvePotentials(open, POST);
   assert.equal(blocked["0,1"], undefined);
+
+  const magnetic = emptyWorld();
+  put(magnetic, 0, 0, "Dielectric", "mol_dielectric", { el_galvan: 1, el_vitrin: 1 });
+  put(magnetic, 0, 1, "Cuprel", "mol_cuprel_native", { el_cuprel: 1 });
+  const through = solvePotentials(magnetic, POST);
+  assert.equal(through["0,0"], 1);
+  assert.ok(through["0,1"] > 0.5);
 
   const wire = emptyWorld();
   put(wire, 0, 0, "Cuprel", "mol_cuprel_native", { el_cuprel: 1 });
@@ -183,6 +190,31 @@ test("electricity enters only at (0,0) and thins out along a wire", () => {
   assert.ok(potentials["0,1"] > potentials["0,2"]);
   assert.ok(potentials["0,2"] > 0.3);
   assert.equal(potentials["5,5"], 0);
+});
+
+test("extreme conductivity carries a Cuprel tile eight tiles from the center", () => {
+  for (const [dx, dy] of [[0, 1], [1, 0], [0, -1], [-1, 0]]) {
+    const wire = emptyWorld();
+    for (let i = 0; i <= 8; i += 1) {
+      put(wire, dx * i, dy * i, "Cuprel", "mol_cuprel_native", { el_cuprel: 1 });
+    }
+    const potentials = solvePotentials(wire, POST);
+    const far = potentials[`${dx * 8},${dy * 8}`];
+    assert.equal(potentials["0,0"], 1);
+    assert.ok(far > 0.5, `Cuprel at (${dx * 8}, ${dy * 8}) is ${far} Φ`);
+    assert.ok(potentials[`${dx},${dy}`] > far);
+  }
+});
+
+test("storage holds charge and a magnetic tile conducts", () => {
+  const held = emptyWorld();
+  for (let i = 0; i <= 8; i += 1) {
+    put(held, 0, i, "Dielectric", "mol_dielectric", { el_galvan: 1, el_vitrin: 1 });
+  }
+  const potentials = solvePotentials(held, POST);
+  assert.equal(potentials["0,0"], 1);
+  assert.ok(potentials["0,8"] > 0.5);
+  assert.ok(potentials["0,1"] > potentials["0,8"]);
 });
 
 test("touching tiles exchange temperature and the powered origin warms", () => {
@@ -232,7 +264,7 @@ test("flood marks are stored and do not move or count as tiles", () => {
   assert.equal((done.world.cells["4,4"] || []).length, 1);
 });
 
-test("the run lasts 600 seconds", () => {
+test("the run lasts 600 ticks", () => {
   assert.equal(FRAME_CAP, 600);
 });
 

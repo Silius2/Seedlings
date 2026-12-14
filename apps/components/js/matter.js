@@ -67,8 +67,8 @@ export function behaviourOf(rows, conditions) {
   const conductivity = vector.electrical_conductivity;
   const storage = vector.electrical_storage;
   const structural = strength >= STRUCTURAL_AT;
-  const conducts = conductivity >= CONDUCT_AT;
   const magnetic = !structural && storage * conditions.electromagnetic >= MAGNETIC_AT;
+  const conducts = conductivity >= CONDUCT_AT || magnetic;
   const hazards = result.hazards || [];
   const listed = result.conditions || [];
   const shockVulnerable =

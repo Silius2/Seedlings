@@ -1,6 +1,7 @@
-// One second of a printed component: heat, charge, magnetic movement, stacks.
+// One tick of a printed component: heat, charge, magnetic movement, stacks.
+// A tick is the smallest time unit inside a component.
 // Flood marks are stored on cells and never read here.
-// Editing belongs to the caller, and only the second-0 lattice is editable.
+// Editing belongs to the caller, and only the tick-0 lattice is editable.
 
 import { magneticForce, neighbourPressure, stackApartForce } from "./forces.js";
 import { POWERED_AT, behaviourOf } from "./matter.js";
@@ -17,12 +18,15 @@ export const FRAME_CAP = 600;
 export const DEFAULT_APPLIED_CURRENT = 1;
 export const APPLIED_CURRENT_MAX = 5;
 export const INLET_KINDS = Object.freeze(["warp", "strange", "flux"]);
-const SOLVE_PASSES = 80;
+const SOLVE_PASSES = 2000;
+const VANISH = 0.002;
 
-// Current on a conductive tile. λ is leakage, g the link conductance.
+// Current on a tile that carries charge. λ is the share storage does not hold.
 // I = λφ + Σ g (φ − φ_neighbour)
 // g = 2 g_a g_b / (g_a + g_b), g_a = σ / 100
-// λ = 0.08 + 0.25 (1 − χ / 100)
+// λ = 0.002 (1 − χ / 100)
+// Conductivity carries current between tiles. Storage keeps the rest: χ = 100
+// holds the charge (λ = 0). A magnetic tile is on the circuit too.
 // When I(0,0) at full entry is higher than the applied current, the excess
 // flows out and every potential scales by I_applied / I(0,0).
 
@@ -147,7 +151,9 @@ function driverOf(stack, conditions) {
 }
 
 function linkConductance(a, b) {
-  return (2 * a * b) / (a + b);
+  const sum = a + b;
+  if (!(sum > 0)) return 0;
+  return (2 * a * b) / sum;
 }
 
 function nodeFlow(nodes, index, value, i) {
@@ -173,7 +179,7 @@ function relaxPotentials(world, conditions) {
       x,
       y,
       g: driver.trait.conductivity / 100,
-      leak: 0.08 + 0.25 * (1 - storage / 100),
+      leak: VANISH * (1 - storage / 100),
       conductivity: driver.trait.conductivity,
       strength: driver.trait.strength,
       storage,
@@ -185,6 +191,7 @@ function relaxPotentials(world, conditions) {
   if (source === undefined) return { nodes, index, value: [], potential, source };
   const value = nodes.map((node) => (node.key === "0,0" ? 1 : 0));
   for (let pass = 0; pass < SOLVE_PASSES; pass += 1) {
+    let delta = 0;
     for (let i = 0; i < nodes.length; i += 1) {
       if (i === source) {
         value[i] = 1;
@@ -199,8 +206,11 @@ function relaxPotentials(world, conditions) {
         numer += gij * value[j];
         denom += gij;
       }
-      value[i] = denom > 0 ? numer / denom : 0;
+      const next = denom > 0 ? numer / denom : 0;
+      delta = Math.max(delta, Math.abs(next - value[i]));
+      value[i] = next;
     }
+    if (delta < 1e-12) break;
   }
   nodes.forEach((node, i) => {
     potential[node.key] = value[i];

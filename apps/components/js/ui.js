@@ -579,9 +579,9 @@ function syncTimeline() {
   const last = Math.max(0, frames.length - 1);
   scrub.max = String(last);
   scrub.value = String(index);
-  scrubEnd.textContent = last === 0 ? "Initial" : `Second ${last}`;
-  timeReadout.textContent = index === 0 ? "Second 0" : `Second ${index} of ${last}`;
-  latticeMode.textContent = index === 0 ? "Second 0. Editing is open." : `Second ${index}. View only.`;
+  scrubEnd.textContent = last === 0 ? "Initial" : `Tick ${last}`;
+  timeReadout.textContent = index === 0 ? "Tick 0" : `Tick ${index} of ${last}`;
+  latticeMode.textContent = index === 0 ? "Tick 0. Editing is open." : `Tick ${index}. View only.`;
   const frame = viewed();
   if (!frame) return;
   if (frame.unusable) {
@@ -618,7 +618,7 @@ function syncInputs() {
   const last = Math.max(0, frames.length - 1);
   stampsEl.innerHTML = stampList.map((stamp) => {
     const at = last === 0 ? 0 : (stamp.second / last) * 100;
-    return `<i style="left:${at}%" title="Second ${stamp.second}: ${esc(stamp.kinds.join(", "))}"></i>`;
+    return `<i style="left:${at}%" title="Tick ${stamp.second}: ${esc(stamp.kinds.join(", "))}"></i>`;
   }).join("");
   for (const button of document.querySelectorAll("[data-inlet]")) {
     const placed = Boolean(frame?.world.inlets?.[button.dataset.inlet]);
@@ -662,7 +662,13 @@ function paint() {
   const frame = viewed();
   const world = frame ? frame.world : layout;
   const potentials = frame ? frame.potentials : {};
-  const failed = new Set((frame ? frame.failures : []).map((failure) => failure.uid));
+  const failures = frame ? frame.failures : [];
+  const failed = new Set(failures.map((failure) => failure.uid));
+  const outsideEnvelope = new Set(
+    failures
+      .filter((failure) => failure.condition === "environment_out_of_envelope")
+      .map((failure) => failure.uid),
+  );
 
   function origin(x, y) {
     return {
@@ -711,7 +717,7 @@ function paint() {
       const shift = Math.min(layer, 3) * 3;
       latticeCtx.fillStyle = trait.structural ? "#d06a3c" : trait.magnetic ? "#5eb0b2" : trait.conducts ? "#d9a15a" : "#9a9084";
       latticeCtx.fillRect(corner.sx + inset + shift, corner.sy + inset - shift, size - inset * 2, size - inset * 2);
-      if (failed.has(tile.uid)) {
+      if (failed.has(tile.uid) && !outsideEnvelope.has(tile.uid)) {
         latticeCtx.strokeStyle = "#f0c2b4";
         latticeCtx.lineWidth = 2;
         latticeCtx.strokeRect(corner.sx + inset + shift, corner.sy + inset - shift, size - inset * 2, size - inset * 2);
@@ -737,6 +743,11 @@ function paint() {
       latticeCtx.textAlign = "left";
       latticeCtx.textBaseline = "bottom";
       latticeCtx.fillText(String(stack.length), corner.sx + 7, corner.sy + size - 4);
+    }
+    if (stack.some((tile) => outsideEnvelope.has(tile.uid))) {
+      latticeCtx.strokeStyle = "#e23b2f";
+      latticeCtx.lineWidth = 6;
+      latticeCtx.strokeRect(corner.sx + 3, corner.sy + 3, size - 6, size - 6);
     }
     latticeCtx.restore();
   }
@@ -873,7 +884,7 @@ function disarm() {
 function placeArmed(x, y) {
   if (!armed) return;
   if (!editable()) {
-    note("Editing is only at second 0.");
+    note("Editing is only at tick 0.");
     return;
   }
   withHistory(() => stampAt(layout, x, y, armed, conditions.temperature));
@@ -886,7 +897,7 @@ function applyTool(x, y) {
     return;
   }
   if (!editable()) {
-    note("Editing is only at second 0.");
+    note("Editing is only at tick 0.");
     return;
   }
   if (tool === "place") {
@@ -1060,7 +1071,7 @@ function advance() {
   if (frames.length >= FRAME_CAP + 1) {
     playing = false;
     playButton.textContent = "Play";
-    note(`Stopped at second ${FRAME_CAP}.`);
+    note(`Stopped at tick ${FRAME_CAP}.`);
     return;
   }
   const last = frames[frames.length - 1];
@@ -1098,7 +1109,7 @@ playButton.addEventListener("click", () => {
     playStamp = 0;
     playAccum = 0;
     playFrame = requestAnimationFrame(playLoop);
-    latticeMode.textContent = index === 0 ? "Playing from the initial state." : `Playing from second ${index}.`;
+    latticeMode.textContent = index === 0 ? "Playing from the initial state." : `Playing from tick ${index}.`;
   } else if (playFrame) {
     cancelAnimationFrame(playFrame);
     syncTimeline();
@@ -1165,7 +1176,7 @@ function copySelection() {
 
 function cutSelection() {
   if (!editable()) {
-    note("Editing is only at second 0.");
+    note("Editing is only at tick 0.");
     return;
   }
   const stamp = currentSelectionStamp();
@@ -1191,7 +1202,7 @@ function cutSelection() {
 
 function deleteOne(x, y) {
   if (!editable()) {
-    note("Editing is only at second 0.");
+    note("Editing is only at tick 0.");
     return;
   }
   const stack = layout.cells[cellKey(x, y)];
