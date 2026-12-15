@@ -78,6 +78,10 @@
                   <summary>Total charge</summary>
                   <canvas id="charge-canvas" width="640" height="96" aria-label="Total charge over the simulation"></canvas>
                 </details>
+                <details id="heat-graph" class="charge-graph" open>
+                  <summary>Charge lost to heat</summary>
+                  <canvas id="heat-canvas" width="640" height="96" aria-label="Charge lost to heat over the simulation"></canvas>
+                </details>
                 <p id="current-readout" class="fail-nums">Current on (0,0) follows the conductive tile there.</p>
               </div>
               <div class="inlet-tools" role="group" aria-label="Warp, strange matter, and flux inlets">
@@ -85,7 +89,7 @@
                 <button type="button" data-inlet="strange" aria-pressed="false">Strange</button>
                 <button type="button" data-inlet="flux" aria-pressed="false">Flux</button>
               </div>
-              <p class="hint">Arm Warp, Strange, or Flux, then click the lattice to place that inlet. The button stays selected. Click it again to remove the inlet. One of each. A click anywhere else only puts the button down. Electricity can introduce at most 1 per tick. Changing it while paused waits: the keyframe is written when playback resumes. Changing it while the run is playing marks that tick. If the playhead is earlier, that tick becomes the end and the run continues. The graph under the scrollbar is the total charge of this simulation.</p>
+              <p class="hint">Arm Warp, Strange, or Flux, then click the lattice to place that inlet. The button stays selected. Click it again to remove the inlet. One of each. A click anywhere else only puts the button down. Applied electricity is a virtual tile of that charge touching (0,0). Each conductive tile holds one charge. Changing electricity while paused waits: the keyframe is written when playback resumes. Changing it while the run is playing marks that tick. If the playhead is earlier, that tick becomes the end and the run continues. Total charge is the stored charge. Charge lost to heat is the charge converted while a tile’s charge rises.</p>
             </div>
           </div>
         </section>
