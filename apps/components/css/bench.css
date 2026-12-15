@@ -91,8 +91,8 @@ h2 { color: #e4c39a; }
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(280px, 360px);
   grid-template-areas:
-    "lattice lattice chemistry"
-    "conditions blueprints chemistry";
+    "lattice lattice molecule"
+    "conditions blueprints molecule";
   gap: 14px;
   align-items: start;
 }
@@ -100,7 +100,7 @@ h2 { color: #e4c39a; }
 .stage-panel { grid-area: lattice; }
 .conditions-panel { grid-area: conditions; }
 .blueprints-panel { grid-area: blueprints; }
-.chemistry-panel { grid-area: chemistry; }
+.molecule-panel { grid-area: molecule; }
 
 .panel {
   background: rgba(33, 27, 22, 0.94);
@@ -537,11 +537,55 @@ select {
 .slip .summary { color: var(--paper-ink); }
 
 .summary {
-  margin: 8px 0;
-  font-size: 1.35rem;
+  margin: 8px 0 12px;
+  font-size: 1.45rem;
   line-height: 1.2;
   letter-spacing: -0.02em;
 }
+
+.formula {
+  min-height: 1.3em;
+  margin: 8px 0;
+  font-size: 1.25rem;
+  letter-spacing: -0.02em;
+}
+
+.formula sub { font-size: 0.65em; }
+
+.posted {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  align-items: baseline;
+  margin: 0 0 6px;
+}
+
+.posted b {
+  font-size: 1.8rem;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.posted span,
+.position { color: var(--paper-muted); }
+
+.position { margin: 0 0 10px; line-height: 1.4; }
+
+.verdict {
+  margin: 0 0 8px;
+  font-size: 0.75rem;
+  font-weight: 650;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.verdict.ok { color: var(--good); }
+
+.notes { margin: 0; padding-left: 1.1rem; line-height: 1.4; }
+.notes li + li { margin-top: 4px; }
+
+.slip .formula { color: var(--paper-ink); }
 
 .meter { margin: 0 0 6px; }
 .meter-top { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
@@ -586,7 +630,7 @@ select {
       "lattice"
       "conditions"
       "blueprints"
-      "chemistry";
+      "molecule";
   }
   #lattice { height: 70vh; }
   .time-readout { margin-left: 0; }

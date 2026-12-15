@@ -180,12 +180,12 @@
             <div id="blueprint-list" class="catalog"></div>
           </section>
 
-          <aside class="panel chemistry-panel" aria-labelledby="chemistry-title">
+          <aside class="panel molecule-panel" aria-labelledby="molecule-title">
             <div class="panel-head">
-              <h2 id="chemistry-title">Chemistry</h2>
+              <h2 id="molecule-title">Molecule</h2>
               <button type="button" id="open-chemistry">Open chemistry bench</button>
             </div>
-            <p class="hint">The chemistry bench’s molecule window. Pick one, then place it. Saved molecules are the ones you stored on that bench, under Yours. Each heading is the strongest assay attribute at 290 K, 1 bar, and pin 1. Elemental tiles sit in those headings.</p>
+            <p class="hint">Molecules you already know. Choose one to place it on the lattice. A heading is a behaviour over 50 at 290 K, 1 bar, and pin 1. A molecule can sit in more than one. The rest sit in Common.</p>
             <label class="field">
               <span>Search</span>
               <input id="molecule-search" type="search" placeholder="Name, formula, or description" autocomplete="off">
@@ -215,10 +215,10 @@
               <canvas id="preview-canvas" aria-label="Three-dimensional preview of the picked molecule"></canvas>
               <p id="preview-tip" class="preview-tip" hidden></p>
             </div>
-            <p id="preview-shape" class="hint">Pick a molecule.</p>
+            <p id="preview-shape" class="hint">Select a molecule.</p>
             <section id="readout" class="slip" aria-labelledby="assay-title">
               <h2 id="assay-title">Assay</h2>
-              <p id="assay-summary" class="summary">Pick a molecule.</p>
+              <p id="assay-summary" class="summary">Select a molecule.</p>
               <div id="assay-body"></div>
             </section>
           </aside>
