@@ -112,6 +112,9 @@ let selection = null;
 let hover = null;
 let ghost = null;
 let camera = { x: 0.5, y: 0.5, zoom: 1 };
+const TRAVEL_MS = 180;
+let flights = [];
+let flightFrame = 0;
 let playStamp = 0;
 let playAccum = 0;
 let playFrame = 0;
@@ -316,8 +319,9 @@ function retimeline() {
   stampList = [];
   const world = cloneWorld(layout);
   const report = assess(world, conditions, { applied });
-  frames = [{ second: 0, world, ...report }];
+  frames = [{ second: 0, world, ...report, moves: [] }];
   index = 0;
+  clearFlights();
   syncTimeline();
   syncConditions();
   syncCatalog();
@@ -664,6 +668,45 @@ function cellAt(mx, my) {
   return { x: Math.floor(gx), y: Math.floor(gy) };
 }
 
+function clearFlights() {
+  flights = [];
+  if (flightFrame) cancelAnimationFrame(flightFrame);
+  flightFrame = 0;
+}
+
+function showFlights(moves) {
+  const now = performance.now();
+  flights = (moves || []).filter((move) => move && move.from).map((move) => {
+    const from = parseKey(move.from);
+    return {
+      uid: move.uid,
+      fromX: from.x,
+      fromY: from.y,
+      toX: move.toX,
+      toY: move.toY,
+      start: now,
+    };
+  });
+  if (flightFrame) cancelAnimationFrame(flightFrame);
+  if (!flights.length) {
+    flightFrame = 0;
+    return;
+  }
+  const tick = (time) => {
+    flights = flights.filter((flight) => time - flight.start < TRAVEL_MS);
+    paint();
+    if (flights.length) flightFrame = requestAnimationFrame(tick);
+    else flightFrame = 0;
+  };
+  flightFrame = requestAnimationFrame(tick);
+}
+
+function followMoves(previous) {
+  const frame = frames[index];
+  if (index === previous + 1 && frame && frame.moves && frame.moves.length) showFlights(frame.moves);
+  else clearFlights();
+}
+
 function paint() {
   const width = lattice.clientWidth || 640;
   const height = lattice.clientHeight || 480;
@@ -731,22 +774,36 @@ function paint() {
     latticeCtx.fillRect(corner.sx, corner.sy, (right - left + 1) * size, (top - bottom + 1) * size);
   }
 
+  const now = performance.now();
+  const flying = new Map();
+  for (const flight of flights) {
+    const raw = Math.min(1, (now - flight.start) / TRAVEL_MS);
+    const ease = 1 - (1 - raw) ** 3;
+    flying.set(flight.uid, {
+      x: flight.fromX + (flight.toX - flight.fromX) * ease,
+      y: flight.fromY + (flight.toY - flight.fromY) * ease,
+    });
+  }
+
+  function drawTile(tile, sx, sy, layer) {
+    const trait = behaviourOf(tile.rows, conditions);
+    const inset = 5;
+    const shift = Math.min(layer, 3) * 3;
+    latticeCtx.fillStyle = trait.structural ? "#d06a3c" : trait.magnetic ? "#5eb0b2" : trait.conducts ? "#d9a15a" : "#9a9084";
+    latticeCtx.fillRect(sx + inset + shift, sy + inset - shift, size - inset * 2, size - inset * 2);
+    if (failed.has(tile.uid) && !outsideEnvelope.has(tile.uid)) {
+      latticeCtx.strokeStyle = "#f0c2b4";
+      latticeCtx.lineWidth = 2;
+      latticeCtx.strokeRect(sx + inset + shift, sy + inset - shift, size - inset * 2, size - inset * 2);
+    }
+  }
+
   function drawStack(x, y, stack, alpha) {
     const corner = origin(x, y);
+    const drawn = stack.filter((tile) => !flying.has(tile.uid));
     latticeCtx.save();
     latticeCtx.globalAlpha = alpha;
-    stack.forEach((tile, layer) => {
-      const trait = behaviourOf(tile.rows, conditions);
-      const inset = 5;
-      const shift = Math.min(layer, 3) * 3;
-      latticeCtx.fillStyle = trait.structural ? "#d06a3c" : trait.magnetic ? "#5eb0b2" : trait.conducts ? "#d9a15a" : "#9a9084";
-      latticeCtx.fillRect(corner.sx + inset + shift, corner.sy + inset - shift, size - inset * 2, size - inset * 2);
-      if (failed.has(tile.uid) && !outsideEnvelope.has(tile.uid)) {
-        latticeCtx.strokeStyle = "#f0c2b4";
-        latticeCtx.lineWidth = 2;
-        latticeCtx.strokeRect(corner.sx + inset + shift, corner.sy + inset - shift, size - inset * 2, size - inset * 2);
-      }
-    });
+    drawn.forEach((tile, layer) => drawTile(tile, corner.sx, corner.sy, layer));
     const key = cellKey(x, y);
     if ((potentials[key] || 0) >= POWERED_AT) {
       latticeCtx.strokeStyle = "#f4ecdc";
@@ -761,14 +818,14 @@ function paint() {
       latticeCtx.textBaseline = "top";
       latticeCtx.fillText(marks.map((kind) => kind[0].toUpperCase()).join(""), corner.sx + size - 4, corner.sy + 3);
     }
-    if (stack.length > 1) {
+    if (drawn.length > 1) {
       latticeCtx.fillStyle = "#14110e";
       latticeCtx.font = "12px ui-monospace, Menlo, Consolas, monospace";
       latticeCtx.textAlign = "left";
       latticeCtx.textBaseline = "bottom";
-      latticeCtx.fillText(String(stack.length), corner.sx + 7, corner.sy + size - 4);
+      latticeCtx.fillText(String(drawn.length), corner.sx + 7, corner.sy + size - 4);
     }
-    if (stack.some((tile) => outsideEnvelope.has(tile.uid))) {
+    if (drawn.some((tile) => outsideEnvelope.has(tile.uid))) {
       latticeCtx.strokeStyle = "#e23b2f";
       latticeCtx.lineWidth = 6;
       latticeCtx.strokeRect(corner.sx + 3, corner.sy + 3, size - 6, size - 6);
@@ -786,6 +843,19 @@ function paint() {
     const { x, y } = parseKey(key);
     if (x < x0 || x > x1 || y < y0 || y > y1) continue;
     drawStack(x, y, [], 1);
+  }
+
+  if (flying.size) {
+    for (const [uid, at] of flying) {
+      let tile = null;
+      for (const stack of Object.values(world.cells)) {
+        tile = stack.find((item) => item.uid === uid);
+        if (tile) break;
+      }
+      if (!tile) continue;
+      const corner = origin(at.x, at.y);
+      drawTile(tile, corner.sx, corner.sy, 0);
+    }
   }
 
   function drawInlet(kind, cell, alpha) {
@@ -1086,8 +1156,10 @@ document.querySelector(".speeds").addEventListener("click", (event) => {
 });
 
 function advance() {
+  const previous = index;
   if (index < frames.length - 1) {
     index += 1;
+    followMoves(previous);
     syncTimeline();
     paint();
     return;
@@ -1107,8 +1179,10 @@ function advance() {
     failures: done.failures,
     unusable: done.unusable,
     supply: done.supply,
+    moves: done.moves,
   });
   index = frames.length - 1;
+  followMoves(previous);
   syncTimeline();
   paint();
 }
@@ -1141,9 +1215,11 @@ playButton.addEventListener("click", () => {
 });
 
 scrub.addEventListener("input", () => {
+  const previous = index;
   playing = false;
   playButton.textContent = "Play";
   index = Number(scrub.value);
+  followMoves(previous);
   syncTimeline();
   paint();
 });
@@ -1153,7 +1229,7 @@ moleculeSearch.addEventListener("input", () => {
   syncCatalog();
 });
 
-document.querySelector("#chemistry-title").closest("section").addEventListener("click", (event) => {
+document.querySelector("#chemistry-title").closest(".chemistry-panel").addEventListener("click", (event) => {
   const chip = event.target.closest("[data-source]");
   if (!chip || !chip.closest(".chips")) return;
   catalogSource = chip.dataset.source;
@@ -1242,6 +1318,7 @@ function resetPlayhead() {
   playing = false;
   playButton.textContent = "Play";
   index = 0;
+  clearFlights();
   syncTimeline();
   paint();
 }
@@ -1591,7 +1668,7 @@ for (const item of document.querySelectorAll("[data-tool]")) {
 }
 normalizeTemps(layout);
 const world = cloneWorld(layout);
-frames = [{ second: 0, world, ...assess(world, conditions, { applied: appliedAt(0) }) }];
+frames = [{ second: 0, world, ...assess(world, conditions, { applied: appliedAt(0) }), moves: [] }];
 moleculeBehaviour.insertAdjacentHTML("beforeend", VECTOR_FIELDS.map(([id, label]) => `<option value="${id}">${esc(label)}</option>`).join(""));
 document.querySelector("#scale-current").innerHTML = scaleHtml([0, 1, 2, 3, 4, 5].map((value) => ({
   at: (value / APPLIED_CURRENT_MAX) * 100,

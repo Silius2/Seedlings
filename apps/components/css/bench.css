@@ -89,10 +89,18 @@ h2 { color: #e4c39a; }
 
 .layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(300px, 380px);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(280px, 360px);
+  grid-template-areas:
+    "lattice lattice chemistry"
+    "conditions blueprints chemistry";
   gap: 14px;
   align-items: start;
 }
+
+.stage-panel { grid-area: lattice; }
+.conditions-panel { grid-area: conditions; }
+.blueprints-panel { grid-area: blueprints; }
+.chemistry-panel { grid-area: chemistry; }
 
 .panel {
   background: rgba(33, 27, 22, 0.94);
@@ -113,11 +121,6 @@ h2 { color: #e4c39a; }
   color: var(--hint);
   font-size: 0.78rem;
   line-height: 1.35;
-}
-
-.dock {
-  display: grid;
-  gap: 14px;
 }
 
 .toolbar,
@@ -577,7 +580,14 @@ select {
 }
 
 @media (max-width: 980px) {
-  .layout { grid-template-columns: 1fr; }
+  .layout {
+    grid-template-columns: 1fr;
+    grid-template-areas:
+      "lattice"
+      "conditions"
+      "blueprints"
+      "chemistry";
+  }
   #lattice { height: 70vh; }
   .time-readout { margin-left: 0; }
 }
