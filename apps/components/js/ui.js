@@ -466,16 +466,59 @@ function syncBlueprints() {
   }).join("") || `<p class="hint">${query ? "No blueprints match." : "This folder is empty."}</p>`;
 }
 
+const RESET_WARNING = "To reset simulation click again";
 let layoutTimer = 0;
-function showLayoutReset() {
+let pendingReset = null;
+
+function showResetWarning() {
   layoutHoldUntil = performance.now() + 3500;
-  usability.className = "banner bad";
-  usability.textContent = "To change layout reset simulation";
+  statusLine.textContent = RESET_WARNING;
   if (layoutTimer) clearTimeout(layoutTimer);
   layoutTimer = setTimeout(() => {
     layoutTimer = 0;
-    syncTimeline();
+    pendingReset = null;
+    syncStatus();
   }, 3600);
+}
+
+function returnToStart() {
+  stopPlayback();
+  if (playFrame) cancelAnimationFrame(playFrame);
+  index = 0;
+  clearFlights();
+  layoutHoldUntil = 0;
+  pendingReset = null;
+  if (layoutTimer) {
+    clearTimeout(layoutTimer);
+    layoutTimer = 0;
+  }
+}
+
+function offerReset(key, act) {
+  if (editable()) {
+    pendingReset = null;
+    act();
+    return;
+  }
+  if (pendingReset === key && layoutHoldUntil > performance.now()) {
+    returnToStart();
+    act();
+    return;
+  }
+  pendingReset = key;
+  showResetWarning();
+}
+
+function failureDescriptor(failures) {
+  for (const failure of failures) {
+    if (failure.condition === "thermal_decomposition") return "Heat";
+    if (failure.condition === "environment_out_of_envelope" && String(failure.detail).includes("K")) return "Heat";
+  }
+  const first = failures[0];
+  if (first?.condition === "shock_sensitive") return "Shock";
+  if (first?.condition === "electrical_breakdown") return "Breakdown";
+  if (first?.condition === "environment_out_of_envelope") return "Pressure";
+  return "Heat";
 }
 
 function paintSeries(canvas, series, summary, text, fill, stroke) {
@@ -566,20 +609,18 @@ function syncTimeline() {
   latticeMode.textContent = index === 0 ? "Tick 0. Editing is open." : `Tick ${index}. View only.`;
   const frame = viewed();
   if (!frame) return;
-  if (layoutHoldUntil > performance.now()) {
+  if (frame.unusable) {
     usability.className = "banner bad";
-    usability.textContent = "To change layout reset simulation";
-  } else if (frame.unusable) {
-    const first = frame.failures[0];
-    const extra = frame.failures.length > 1 ? ` · ${frame.failures.length} failures` : "";
-    usability.className = "banner bad";
-    usability.textContent = `Unusable · ${first.name} ${first.condition} at (${first.x}, ${first.y})${extra}`;
+    usability.textContent = `Failure: ${failureDescriptor(frame.failures)}`;
   } else if (failureBounds(frame.world, conditions).count === 0) {
     usability.className = "banner";
     usability.textContent = "Empty lattice.";
+  } else if (!playing && index > 0) {
+    usability.className = "banner";
+    usability.textContent = "Paused.";
   } else {
     usability.className = "banner ok";
-    usability.textContent = "Holding. No molecule has hit a failure condition.";
+    usability.textContent = "Holding.";
   }
   syncInputs();
   paintCharge();
@@ -870,6 +911,10 @@ function paint() {
 }
 
 function syncStatus() {
+  if (layoutHoldUntil > performance.now()) {
+    statusLine.textContent = RESET_WARNING;
+    return;
+  }
   if (!hover) {
     if (inletArm) {
       statusLine.textContent = `${inletLabel(inletArm)} is armed. Click the lattice to place it. Click ${inletLabel(inletArm)} again to remove it.`;
@@ -939,16 +984,11 @@ function disarm() {
 
 function placeArmed(x, y) {
   if (!armed) return;
-  if (index !== 0) {
-    showLayoutReset();
-    return;
-  }
-  if (!editable()) {
-    note("Editing is only at tick 0.");
-    return;
-  }
-  withHistory(() => stampAt(layout, x, y, armed, conditions.temperature));
-  retimeline();
+  const stamp = armed;
+  offerReset(`stamp:${x},${y}:${stamp.id}:${stamp.name}`, () => {
+    withHistory(() => stampAt(layout, x, y, stamp, conditions.temperature));
+    retimeline();
+  });
 }
 
 function applyTool(x, y) {
@@ -956,36 +996,32 @@ function applyTool(x, y) {
     placeArmed(x, y);
     return;
   }
-  if (index !== 0 && tool === "place" && brush) {
-    showLayoutReset();
-    return;
-  }
-  if (!editable()) {
-    note("Editing is only at tick 0.");
+  if (tool === "select") {
+    selection = { x0: x, y0: y, x1: x, y1: y };
+    paint();
     return;
   }
   if (tool === "place") {
     if (!brush) {
-      note("Pick a molecule.");
+      if (editable()) note("Pick a molecule.");
       return;
     }
-    withHistory(() => addTile(layout, x, y, {
-      moleculeId: brush.id,
-      name: brush.name,
-      rows: brush.rows,
-      temperature: conditions.temperature,
-    }));
-    retimeline();
+    offerReset(`place:${x},${y}:${brush.id}`, () => {
+      withHistory(() => addTile(layout, x, y, {
+        moleculeId: brush.id,
+        name: brush.name,
+        rows: brush.rows,
+        temperature: conditions.temperature,
+      }));
+      retimeline();
+    });
     return;
   }
   if (MARKS.includes(tool)) {
-    withHistory(() => toggleMark(layout, x, y, tool));
-    retimeline();
-    return;
-  }
-  if (tool === "select") {
-    selection = { x0: x, y0: y, x1: x, y1: y };
-    paint();
+    offerReset(`mark:${tool}:${x},${y}`, () => {
+      withHistory(() => toggleMark(layout, x, y, tool));
+      retimeline();
+    });
   }
 }
 
@@ -1282,6 +1318,27 @@ function selectionBox() {
   };
 }
 
+function boxHasTiles(world, box) {
+  if (!world || !box) return false;
+  for (let y = box.bottom; y <= box.top; y += 1) {
+    for (let x = box.left; x <= box.right; x += 1) {
+      if ((world.cells[cellKey(x, y)] || []).length) return true;
+    }
+  }
+  return false;
+}
+
+function boxHasContent(world, box) {
+  if (!world || !box) return false;
+  for (let y = box.bottom; y <= box.top; y += 1) {
+    for (let x = box.left; x <= box.right; x += 1) {
+      const key = cellKey(x, y);
+      if ((world.cells[key] || []).length || (world.marks[key] || []).length) return true;
+    }
+  }
+  return false;
+}
+
 function copySelection() {
   const stamp = currentSelectionStamp();
   if (!stamp || (stamp.tiles.length === 0 && stamp.marks.length === 0)) {
@@ -1294,36 +1351,37 @@ function copySelection() {
 }
 
 function cutSelection() {
-  if (!editable()) {
-    note("Editing is only at tick 0.");
-    return;
-  }
   const stamp = currentSelectionStamp();
   if (!stamp || (stamp.tiles.length === 0 && stamp.marks.length === 0)) {
     note("Select cells that hold tiles or marks.");
     return;
   }
   const box = selectionBox();
-  copyBuffer = stamp;
-  withHistory(() => {
-    for (let y = box.bottom; y <= box.top; y += 1) {
-      for (let x = box.left; x <= box.right; x += 1) {
-        const key = cellKey(x, y);
-        delete layout.cells[key];
-        delete layout.marks[key];
-      }
+  if (!boxHasContent(layout, box)) return;
+  offerReset(`cut:${box.left},${box.bottom},${box.right},${box.top}`, () => {
+    const live = currentSelectionStamp();
+    if (!live || (live.tiles.length === 0 && live.marks.length === 0)) {
+      note("Select cells that hold tiles or marks.");
+      return;
     }
+    const liveBox = selectionBox();
+    copyBuffer = live;
+    withHistory(() => {
+      for (let y = liveBox.bottom; y <= liveBox.top; y += 1) {
+        for (let x = liveBox.left; x <= liveBox.right; x += 1) {
+          const key = cellKey(x, y);
+          delete layout.cells[key];
+          delete layout.marks[key];
+        }
+      }
+    });
+    retimeline();
+    arm(live, "Cut selection", "");
+    note("Cut. Hover to preview, left click to place, right click to deselect.");
   });
-  retimeline();
-  arm(stamp, "Cut selection", "");
-  note("Cut. Hover to preview, left click to place, right click to deselect.");
 }
 
 function deleteOne(x, y) {
-  if (!editable()) {
-    note("Editing is only at tick 0.");
-    return;
-  }
   const stack = layout.cells[cellKey(x, y)];
   if (!stack || stack.length === 0) {
     note("That cell is empty.");
@@ -1582,15 +1640,14 @@ lattice.addEventListener("pointerup", (event) => {
   pointer = null;
   stagePanel.classList.remove("panning");
   if (event.button === 2 && !moved && cell) {
-    if (index !== 0 && (armed || (tool === "place" && brush))) {
-      showLayoutReset();
-      return;
-    }
     if (armed) {
       disarm();
       return;
     }
-    deleteOne(cell.x, cell.y);
+    const stack = viewed().world.cells[cellKey(cell.x, cell.y)] || [];
+    if (stack.length === 0) return;
+    if (!(layout.cells[cellKey(cell.x, cell.y)] || []).length) return;
+    offerReset(`delete:${cell.x},${cell.y}`, () => deleteOne(cell.x, cell.y));
     return;
   }
   if (inlet && !moved && cell) {
@@ -1668,16 +1725,19 @@ window.addEventListener("keydown", (event) => {
     copySelection();
     return;
   }
-  if (!typing && (event.key === "Delete" || event.key === "Backspace") && selection && editable()) {
-    rememberLayout();
-    const left = Math.min(selection.x0, selection.x1);
-    const right = Math.max(selection.x0, selection.x1);
-    const bottom = Math.min(selection.y0, selection.y1);
-    const top = Math.max(selection.y0, selection.y1);
-    for (let y = bottom; y <= top; y += 1) {
-      for (let x = left; x <= right; x += 1) delete layout.cells[cellKey(x, y)];
-    }
-    retimeline();
+  if (!typing && (event.key === "Delete" || event.key === "Backspace") && selection) {
+    const box = selectionBox();
+    const stamp = currentSelectionStamp();
+    if (!box || !stamp || stamp.tiles.length === 0 || !boxHasTiles(layout, box)) return;
+    event.preventDefault();
+    offerReset(`clear:${box.left},${box.bottom},${box.right},${box.top}`, () => {
+      rememberLayout();
+      const live = selectionBox();
+      for (let y = live.bottom; y <= live.top; y += 1) {
+        for (let x = live.left; x <= live.right; x += 1) delete layout.cells[cellKey(x, y)];
+      }
+      retimeline();
+    });
   }
 });
 
