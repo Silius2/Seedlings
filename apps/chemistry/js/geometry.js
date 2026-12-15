@@ -32,6 +32,14 @@ const BONDING = Object.freeze({
   el_aetherine: Object.freeze({ kind: "metal", valence: 2, charge: 1, ionic: 1, en: 2.2, radius: 0.62, lone: 0 }),
   el_auric: Object.freeze({ kind: "metal", valence: 1, charge: 1, ionic: 1, en: 2.54, radius: 0.74, lone: 0 }),
   el_umbral: Object.freeze({ kind: "metal", valence: 3, charge: 2, ionic: 2, en: 2.02, radius: 0.8, lone: 0 }),
+  el_lanthor: Object.freeze({ kind: "metal", valence: 3, charge: 3, ionic: 3, en: 1.1, radius: 1.06, lone: 0 }),
+  el_cerin: Object.freeze({ kind: "metal", valence: 3, charge: 3, ionic: 3, en: 1.12, radius: 1.03, lone: 0 }),
+  el_neod: Object.freeze({ kind: "metal", valence: 3, charge: 3, ionic: 3, en: 1.14, radius: 1.0, lone: 0 }),
+  el_samar: Object.freeze({ kind: "metal", valence: 3, charge: 3, ionic: 3, en: 1.16, radius: 0.98, lone: 0 }),
+  el_europ: Object.freeze({ kind: "metal", valence: 3, charge: 3, ionic: 3, en: 1.18, radius: 0.96, lone: 0 }),
+  el_gadol: Object.freeze({ kind: "metal", valence: 3, charge: 3, ionic: 3, en: 1.2, radius: 0.94, lone: 0 }),
+  el_dyrex: Object.freeze({ kind: "metal", valence: 3, charge: 3, ionic: 3, en: 1.22, radius: 0.92, lone: 0 }),
+  el_lutem: Object.freeze({ kind: "metal", valence: 3, charge: 3, ionic: 3, en: 1.27, radius: 0.86, lone: 0 }),
 });
 
 const IONIC_DELTA = 1.6;
@@ -561,7 +569,8 @@ export function pairRecipe(idA, idB) {
   return { kind, order, energy, counts: pairCounts(a, b, kind) };
 }
 
-// Stabilization in kelvin. There is no temperature ceiling.
+// Stabilization in kelvin. The hold temperature is separate: it is the point
+// where the pot stops offering the graph.
 export function scoreRecipe(recipe) {
   if (!recipe || !(recipe.energy > 0)) return 0;
   return recipe.energy * ENERGY_SCALE;
@@ -611,6 +620,42 @@ function emptyModel() {
     bonds: [],
     meanLength: null,
   };
+}
+
+// Temperature where this graph stops holding, at the posted pin and pressure.
+// A bare atom uses its element ceiling. A bonded graph stays near its coolest
+// atom. It climbs toward the hotter atom only when that cool atom is an
+// oxidizer (the oxide and salt case). A hydride cap does not inherit a
+// ceramic ceiling. The result stays under the conditions slider so heat can
+// still break the most refractory graph.
+export function holdOf(geometry, environment) {
+  const atoms = geometry && geometry.atoms ? geometry.atoms : [];
+  if (atoms.length === 0) return 0;
+  const ceilings = atoms.map((atom) => {
+    const element = ELEMENTS_BY_ID[atom.elementId];
+    return element ? element.envelope.tMax : 0;
+  });
+  const coolest = Math.min(...ceilings);
+  const hottest = Math.max(...ceilings);
+  if (!geometry.bonds || geometry.bonds.length === 0) {
+    return Math.round(Math.min(9600, postingScale(coolest, environment)));
+  }
+  let polarity = 0;
+  for (const bond of geometry.bonds) {
+    const left = atoms[bond.i];
+    const right = atoms[bond.j];
+    polarity += Math.abs(left.en - right.en) + 0.15 * ((bond.order || 1) - 1);
+  }
+  polarity /= geometry.bonds.length;
+  const strength = Math.min(1, Math.max(0, (polarity - 0.4) / 1.6));
+  const cool = [];
+  for (let index = 0; index < ceilings.length; index += 1) {
+    if (ceilings[index] === coolest) cool.push(atoms[index]);
+  }
+  const oxidizer = cool.every((atom) => atom.en >= 3);
+  const climb = oxidizer ? strength : 0;
+  const raw = Math.min(9000, Math.max(480, coolest + (hottest - coolest) * climb + 180));
+  return Math.round(Math.min(9600, postingScale(raw, environment)));
 }
 
 export function cohesion(rows, environment) {

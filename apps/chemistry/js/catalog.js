@@ -4,6 +4,7 @@
 import {
   ELEMENTS,
   ELEMENTS_BY_ID,
+  HAZARD_GLOSS,
   SHARED_MOLECULES,
   VECTOR_FIELDS,
   band,
@@ -331,19 +332,28 @@ export function assayBodyHtml(result, subject) {
     const element = ELEMENTS_BY_ID[row.elementId];
     return `${esc(element.name)}${row.count > 1 ? `<sub>${subscript(row.count)}</sub>` : ""}`;
   }).join(" · ");
-  const equilibrium = `<p class="verdict ok">${esc(subject.phase)} · E ${esc(subject.energyText)} · occupancy ${esc(subject.occupancyText)}</p>`;
+  const broken = result.inside === false;
+  const failureText = (result.failures || [])
+    .map((token) => HAZARD_GLOSS[token] || token)
+    .join(" ");
+  const equilibrium = `<p class="verdict ${broken ? "bad" : "ok"}">${esc(subject.phase)} · E ${esc(subject.energyText)} · occupancy ${esc(subject.occupancyText)}${failureText ? ` · ${esc(failureText)}` : ""}</p>`;
+  const span = result.envelope
+    ? `<p class="flat">Holds from ${result.envelope.tMin} K to ${result.envelope.tMax} K, and from ${result.envelope.pMin} bar to ${result.envelope.pMax} bar.</p>`
+    : "";
   if (result.composition.length === 1) {
     const element = ELEMENTS_BY_ID[result.composition[0].elementId];
     return `<p class="formula">${formulaLine}</p>
       <p class="position">${esc(element.epithet)}. ${esc(element.memorable)}</p>
       ${posted}
       ${equilibrium}
+      ${span}
       <p class="flat">${esc(element.job)}</p>
       ${characterBlock(result)}`;
   }
   return `<p class="formula">${formulaLine}</p>
     ${posted}
     ${equilibrium}
+    ${span}
     ${characterBlock(result)}
     ${notesBlock(result.notes)}`;
 }
