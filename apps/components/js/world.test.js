@@ -270,24 +270,63 @@ test("the run stays finite and past a usual session", () => {
   assert.equal(Number.isFinite(FRAME_CAP), true);
 });
 
-test("a tick introduces at most 1 charge and heats from that change", () => {
+test("each conductive tile holds at most one charge", () => {
+  const one = emptyWorld();
+  put(one, 0, 0, "Aetherine", "el_aetherine", { el_aetherine: 1 });
+  const capped = step(one, POST, 1, { applied: 5 });
+  const matched = step(one, POST, 1, { applied: 1 });
+  assert.equal(capped.world.chargeMax, 1);
+  assert.ok(capped.world.charge > 0);
+  assert.ok(capped.world.charge <= 1);
+  assert.ok(capped.world.cells["0,0"][0].charge <= 1);
+  assert.ok(Math.abs(capped.world.charge - matched.world.charge) < 1e-9);
+  assert.ok(capped.world.heatLoss > 0);
+  assert.ok(Math.abs(capped.world.charge + capped.world.heatLoss - capped.supply.entered) < 1e-6);
+  assert.ok(capped.world.cells["0,0"][0].temperature > 290);
+  const two = emptyWorld();
+  put(two, 0, 0, "Aetherine", "el_aetherine", { el_aetherine: 1 });
+  put(two, 1, 0, "Aetherine", "el_aetherine", { el_aetherine: 1 });
+  const pair = step(step(two, POST, 1, { applied: 1 }).world, POST, 2, { applied: 1 });
+  assert.equal(pair.world.chargeMax, 2);
+  assert.ok(pair.world.charge <= 2);
+  assert.ok(pair.world.cells["0,0"][0].charge <= 1);
+  assert.ok(pair.world.cells["1,0"][0].charge > 0);
+  assert.ok(pair.world.cells["1,0"][0].charge <= 1);
+  assert.ok(pair.world.cells["1,0"][0].temperature > 290);
+});
+
+test("higher conductivity fills faster and a full tile barely heats", () => {
+  const slow = emptyWorld();
+  const fast = emptyWorld();
+  put(slow, 0, 0, "Aetherine", "el_aetherine", { el_aetherine: 1 });
+  put(fast, 0, 0, "Hexol", "mol_hexol", { el_carbex: 6, el_hydrol: 6 });
+  const slowDone = step(slow, POST, 1, { applied: 1 });
+  const fastDone = step(fast, POST, 1, { applied: 1 });
+  assert.ok(fastDone.world.charge > slowDone.world.charge);
+  const nearly = cloneWorld(slowDone.world);
+  nearly.cells["0,0"][0].charge = 0.999;
+  nearly.charge = 0.999;
+  const before = nearly.heatLoss;
+  const beforeTemp = nearly.cells["0,0"][0].temperature;
+  const late = step(nearly, POST, 2, { applied: 1 });
+  assert.ok(late.world.heatLoss - before < slowDone.world.heatLoss * 0.05);
+  assert.ok(late.world.cells["0,0"][0].temperature - beforeTemp < (slowDone.world.cells["0,0"][0].temperature - 290) * 0.05);
+});
+
+test("applied charge below the center sinks the total and does not heat", () => {
   const world = emptyWorld();
   put(world, 0, 0, "Aetherine", "el_aetherine", { el_aetherine: 1 });
-  const open = step(world, POST, 1, { applied: 5 });
-  const gained = open.world.cells["0,0"][0].temperature - 290;
-  assert.ok(open.world.charge > 0);
-  assert.ok(open.world.charge <= 1);
-  assert.ok(gained > 1);
-  const full = cloneWorld(open.world);
-  full.charge = full.chargeMax * 0.999;
-  const before = full.cells["0,0"][0].temperature;
-  const late = step(full, POST, 2, { applied: 1 });
-  const trickle = late.world.cells["0,0"][0].temperature - before;
-  assert.ok(trickle > 0);
-  assert.ok(trickle < gained * 0.05);
-  const dry = step(world, POST, 1, { applied: 0 });
-  assert.equal(dry.world.charge, 0);
-  assert.ok(Math.abs(dry.world.cells["0,0"][0].temperature - 290) < 1e-9);
+  let held = world;
+  for (let tick = 1; tick <= 6; tick += 1) held = step(held, POST, tick, { applied: 1 }).world;
+  const charged = held.charge;
+  const heat = held.heatLoss;
+  const temperature = held.cells["0,0"][0].temperature;
+  const sunk = step(held, POST, 7, { applied: 0 });
+  assert.ok(sunk.world.charge < charged);
+  assert.ok(sunk.supply.sunk > 0);
+  assert.ok(sunk.world.cells["0,0"][0].charge < held.cells["0,0"][0].charge);
+  assert.ok(Math.abs(sunk.world.heatLoss - heat) < 1e-9);
+  assert.ok(Math.abs(sunk.world.cells["0,0"][0].temperature - temperature) < 1e-6);
 });
 
 test("a tile off the circuit takes no electrical heat", () => {
@@ -295,22 +334,10 @@ test("a tile off the circuit takes no electrical heat", () => {
   put(world, 0, 0, "Dielectric", "mol_dielectric", { el_galvan: 1, el_vitrin: 1 });
   const done = step(world, POST, 1, { applied: 1 });
   assert.equal(done.moves.length, 0);
+  assert.equal(done.world.chargeMax, 0);
   assert.equal(done.world.charge, 0);
+  assert.equal(done.world.heatLoss, 0);
   assert.ok(Math.abs(done.world.cells["0,0"][0].temperature - 290) < 1e-9);
-});
-
-test("flow heat shared with a neighbour stays in the component", () => {
-  const world = emptyWorld();
-  put(world, 0, 0, "Aetherine", "el_aetherine", { el_aetherine: 1 });
-  put(world, 1, 0, "Aetherine", "el_aetherine", { el_aetherine: 1 });
-  const done = step(world, POST, 1, { applied: 1 });
-  const origin = done.world.cells["0,0"][0].temperature;
-  const neighbour = done.world.cells["1,0"][0].temperature;
-  assert.ok(origin > 290);
-  assert.ok(neighbour > 290);
-  const added = origin + neighbour - 580;
-  assert.ok(added > 1);
-  assert.ok(added < 40);
 });
 
 test("current above the applied current flows out and the field sags", () => {
