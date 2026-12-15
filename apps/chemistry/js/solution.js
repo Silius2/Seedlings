@@ -5,7 +5,7 @@
 // Names are applied after that graph exists. Listing never decides the pot.
 
 import { ELEMENTS_BY_ID, SHARED_BY_ID, SHARED_MOLECULES } from "./atlas.js";
-import { buildGeometry, graphSignature, pairRecipe, pressureFactor, scaffoldFormulas } from "./geometry.js";
+import { buildGeometry, graphSignature, holdOf, pairRecipe, pressureFactor, scaffoldFormulas } from "./geometry.js";
 
 const ATOM = Object.freeze({
   el_hydrol: Object.freeze({ mass: 1, state: "dimer", split: 3200 }),
@@ -32,6 +32,14 @@ const ATOM = Object.freeze({
   el_aetherine: Object.freeze({ mass: 119, state: "metal" }),
   el_auric: Object.freeze({ mass: 197, state: "metal" }),
   el_umbral: Object.freeze({ mass: 209, state: "metal" }),
+  el_lanthor: Object.freeze({ mass: 139, state: "metal" }),
+  el_cerin: Object.freeze({ mass: 140, state: "metal" }),
+  el_neod: Object.freeze({ mass: 144, state: "metal" }),
+  el_samar: Object.freeze({ mass: 150, state: "metal" }),
+  el_europ: Object.freeze({ mass: 152, state: "metal" }),
+  el_gadol: Object.freeze({ mass: 157, state: "metal" }),
+  el_dyrex: Object.freeze({ mass: 163, state: "metal" }),
+  el_lutem: Object.freeze({ mass: 175, state: "metal" }),
 });
 
 const SUBSCRIPT = ["₀", "₁", "₂", "₃", "₄", "₅", "₆", "₇", "₈", "₉"];
@@ -138,14 +146,19 @@ function postedTemperature(environment) {
   return Number.isFinite(temperature) ? temperature : 290;
 }
 
-// One threshold per substance, at 1 bar, from its listed phase and density.
-// Pressure shifts it by the same factor for every substance.
+// One threshold per substance, at 1 bar. Gases stay gases. Liquids boil a little
+// above room temperature. Solids melt from the hundreds into the thousands, and
+// a heat index above 80 climbs the way a ceramic does. Pressure shifts every
+// threshold by the same factor.
 export function phasePoint(element) {
   const density = Number(element && element.density) || 1;
+  const heat = Number(element && element.heat_resistance) || 1;
   if (!element) return 0;
-  if (element.phase === "gas") return 50 + density * 4;
-  if (element.phase === "liquid") return 320 + density * 2;
-  return 700 + density * 4;
+  if (element.phase === "gas") return Math.round(28 + heat * 0.35);
+  if (element.phase === "liquid") return Math.round(300 + heat * 2.5 + density);
+  const melt = 460 + heat * 11 + density;
+  const extreme = Math.max(0, heat - 80) * 150;
+  return Math.round(melt + extreme);
 }
 
 export function phaseOf(counts, environment) {
@@ -223,8 +236,11 @@ function graphFacts(counts, posted) {
     .map(([elementId, count]) => ({ elementId, count, isotope: "common" }));
   const geometry = buildGeometry(rows, posted);
   const t = Math.max(postedTemperature(posted), 1e-6);
-  const k = geometry.bonds.length ? -geometry.energy / t : 0;
-  return { geometry, k };
+  const limit = holdOf(geometry, posted);
+  // Below the hold, the weight is the same van't Hoff exponent as before.
+  // Above it the graph is not offered, so the pot returns the pieces.
+  const k = geometry.bonds.length && t <= limit ? -geometry.energy / t : 0;
+  return { geometry, k, limit };
 }
 
 // One linear equilibrium. Variables are bare atoms and every linked graph

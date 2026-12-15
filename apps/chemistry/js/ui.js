@@ -116,7 +116,7 @@ function sliderToPressure(slider) {
 
 function readEnvironment() {
   return {
-    temperature: clamp(Number(temperatureNum.value), 0, 2400),
+    temperature: clamp(Number(temperatureNum.value), 0, 10000),
     pressure: clamp(Number(pressureNum.value), P_MIN, P_MAX),
     electromagnetic: clamp(Number(electromagneticNum.value), 0.25, 2.5),
     massScale: clamp(Number(massNum.value), 0.5, 2),
@@ -140,7 +140,7 @@ function buildPalette() {
       <button type="button" class="fold" data-fold="palette" aria-expanded="false" aria-controls="palette-body">Show</button>
     </div>
     <div id="palette-body">
-    <p class="table-note">The second shell holds six electrons, so a full row is six wide: two on the left, four on the right. The first row keeps only the two ends. The last row fills the gap with four transition metals.</p>
+    <p class="table-note">The second shell holds six electrons, so a full row is six wide: two on the left, four on the right. The first row keeps only the two ends. The last main row fills the gap with four transition metals. Eight lanthanides sit on the row under that.</p>
     <div class="ptable-scroll">
       <div class="ptable" role="group" aria-label="Periodic table">
         <div class="pocket" style="grid-column: 3 / 7; grid-row: 2 / 4" aria-hidden="true"><span>Transition pocket</span></div>
@@ -265,8 +265,9 @@ function renderReadout() {
     return;
   }
 
-  readout.classList.remove("failure");
-  summary.dataset.status = "inside";
+  const outside = result.inside === false;
+  readout.classList.toggle("failure", outside);
+  summary.dataset.status = outside ? "outside" : "inside";
   assayBody.innerHTML = assayBodyHtml(result, subject);
 }
 
@@ -537,9 +538,9 @@ function bindLinear(range, number, scale) {
 
 bindLinear(temperature, temperatureNum, {
   min: 0,
-  max: 2400,
+  max: 10000,
   fromSlider: (value) => String(Math.round(Number(value))),
-  toSlider: (value) => String(Math.round(clamp(value, 0, 2400))),
+  toSlider: (value) => String(Math.round(clamp(value, 0, 10000))),
   show: (value) => String(Math.round(value)),
 });
 
