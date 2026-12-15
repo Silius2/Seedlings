@@ -14,7 +14,7 @@ export const DIRS = Object.freeze([
 ]);
 
 export const ENTRY_HEAT = 18;
-// A million ticks is finite, and at 18× it is many hours. A usual session never meets it.
+// A million ticks is finite, and at 32× it is many hours. A usual session never meets it.
 export const FRAME_CAP = 1_000_000;
 export const DEFAULT_APPLIED_CURRENT = 1;
 export const APPLIED_CURRENT_MAX = 1;
