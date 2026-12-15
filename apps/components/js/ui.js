@@ -521,6 +521,11 @@ function failureDescriptor(failures) {
   return "Heat";
 }
 
+function screenPaint(name, fallback) {
+  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return value || fallback;
+}
+
 function paintSeries(canvas, series, summary, text, fill, stroke) {
   const width = canvas.clientWidth;
   const height = 96;
@@ -531,12 +536,12 @@ function paintSeries(canvas, series, summary, text, fill, stroke) {
   const ctx = canvas.getContext("2d");
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, width, height);
-  ctx.fillStyle = "#120e0b";
+  ctx.fillStyle = screenPaint("--field", "#071422");
   ctx.fillRect(0, 0, width, height);
   const pad = 8;
   const plotW = width - pad * 2;
   const plotH = height - pad * 2;
-  ctx.strokeStyle = "#3a3128";
+  ctx.strokeStyle = screenPaint("--line-dim", "#1c6f84");
   ctx.strokeRect(pad, pad, plotW, plotH);
   if (summary) summary.textContent = text;
   if (series.length === 0) return;
@@ -569,7 +574,7 @@ function paintSeries(canvas, series, summary, text, fill, stroke) {
   ctx.lineWidth = 2;
   ctx.stroke();
   const playX = point(Math.min(index, series.length - 1)).x;
-  ctx.strokeStyle = "#f4ecdc";
+  ctx.strokeStyle = screenPaint("--ink", "#eef7ff");
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(playX, pad);
@@ -586,7 +591,7 @@ function paintCharge() {
   const text = ceiling > 0
     ? `Total charge ${shown.toFixed(2)} of ${Math.round(ceiling)}`
     : "Total charge";
-  paintSeries(chargeCanvas, series, summary, text, "rgba(196, 122, 58, 0.55)", "#e7a15a");
+  paintSeries(chargeCanvas, series, summary, text, "rgba(58, 208, 230, 0.35)", "#7eebf8");
   const lost = frames.map((frame) => Number(frame.world?.heatLoss) || 0);
   const lostNow = lost[Math.min(index, Math.max(0, lost.length - 1))] || 0;
   paintSeries(
@@ -722,7 +727,7 @@ function paint() {
   }
   latticeCtx.setTransform(ratio, 0, 0, ratio, 0, 0);
   latticeCtx.clearRect(0, 0, width, height);
-  latticeCtx.fillStyle = "#120e0b";
+  latticeCtx.fillStyle = screenPaint("--field", "#071422");
   latticeCtx.fillRect(0, 0, width, height);
   const size = tileSize();
   const x0 = Math.floor(camera.x - width / size) - 1;
@@ -747,7 +752,7 @@ function paint() {
     };
   }
 
-  latticeCtx.strokeStyle = "#2a241e";
+  latticeCtx.strokeStyle = screenPaint("--line-dim", "#1c6f84");
   latticeCtx.lineWidth = 1;
   latticeCtx.beginPath();
   for (let x = x0; x <= x1; x += 1) {
@@ -763,7 +768,7 @@ function paint() {
   latticeCtx.stroke();
 
   const zero = origin(0, 0);
-  latticeCtx.strokeStyle = "#c4623a";
+  latticeCtx.strokeStyle = screenPaint("--line", "#3ad0e6");
   latticeCtx.lineWidth = 2;
   latticeCtx.strokeRect(zero.sx + 1, zero.sy + 1, size - 2, size - 2);
 
@@ -773,7 +778,7 @@ function paint() {
     const bottom = Math.min(selection.y0, selection.y1);
     const top = Math.max(selection.y0, selection.y1);
     const corner = origin(left, top);
-    latticeCtx.fillStyle = "rgba(208, 138, 69, 0.16)";
+    latticeCtx.fillStyle = "rgba(58, 208, 230, 0.16)";
     latticeCtx.fillRect(corner.sx, corner.sy, (right - left + 1) * size, (top - bottom + 1) * size);
   }
 
@@ -809,20 +814,20 @@ function paint() {
     drawn.forEach((tile, layer) => drawTile(tile, corner.sx, corner.sy, layer));
     const key = cellKey(x, y);
     if ((potentials[key] || 0) >= POWERED_AT) {
-      latticeCtx.strokeStyle = "#f4ecdc";
+      latticeCtx.strokeStyle = screenPaint("--hot", "#bff6ff");
       latticeCtx.lineWidth = 1.5;
       latticeCtx.strokeRect(corner.sx + 3, corner.sy + 3, size - 6, size - 6);
     }
     const marks = world.marks[key] || [];
     if (marks.length) {
-      latticeCtx.fillStyle = "#f3eadc";
+      latticeCtx.fillStyle = screenPaint("--ink", "#eef7ff");
       latticeCtx.font = "11px ui-monospace, Menlo, Consolas, monospace";
       latticeCtx.textAlign = "right";
       latticeCtx.textBaseline = "top";
       latticeCtx.fillText(marks.map((kind) => kind[0].toUpperCase()).join(""), corner.sx + size - 4, corner.sy + 3);
     }
     if (drawn.length > 1) {
-      latticeCtx.fillStyle = "#14110e";
+      latticeCtx.fillStyle = screenPaint("--ground", "#06111c");
       latticeCtx.font = "12px ui-monospace, Menlo, Consolas, monospace";
       latticeCtx.textAlign = "left";
       latticeCtx.textBaseline = "bottom";
@@ -886,7 +891,7 @@ function paint() {
     latticeCtx.save();
     latticeCtx.globalAlpha = 0.45;
     const corner = origin(ghost.x, ghost.y + armed.height - 1);
-    latticeCtx.strokeStyle = "#e7c27a";
+    latticeCtx.strokeStyle = screenPaint("--line", "#3ad0e6");
     latticeCtx.setLineDash([4, 3]);
     latticeCtx.strokeRect(corner.sx, corner.sy, armed.width * size, armed.height * size);
     latticeCtx.restore();

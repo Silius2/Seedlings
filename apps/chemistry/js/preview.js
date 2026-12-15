@@ -13,7 +13,7 @@ const FAMILY_COLOR = {
 };
 
 const BOND_COLOR = {
-  "Covalent single": "#efe2cf",
+  "Covalent single": "#d7e7f2",
   "Covalent double": "#4c8dff",
   "Covalent triple": "#c86bff",
   Ionic: "#3dbe7a",
@@ -42,7 +42,9 @@ export function mountPreview(canvas, tip, onPick) {
     }
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.clearRect(0, 0, width, height);
-    ctx.fillStyle = "#120e0b";
+    const field = getComputedStyle(document.documentElement).getPropertyValue("--field").trim() || "#071422";
+    const muted = getComputedStyle(document.documentElement).getPropertyValue("--muted").trim() || "#a9c3d4";
+    ctx.fillStyle = field;
     ctx.fillRect(0, 0, width, height);
     projected = projectAll(width, height);
     const atoms = projected.atoms.slice().sort((a, b) => a.depth - b.depth);
@@ -51,8 +53,8 @@ export function mountPreview(canvas, tip, onPick) {
     for (const bond of bonds) drawBond(bond, bond === hover);
     for (const cell of projected.cells) drawCellLabel(cell);
     if (molecules.length === 0) {
-      ctx.fillStyle = "#b7aa9a";
-      ctx.font = "16px \"Iowan Old Style\", Palatino, Georgia, serif";
+      ctx.fillStyle = muted;
+      ctx.font = "16px Inter, \"Noto Sans\", sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText("Assemble a formula and a mass.", width / 2, height / 2);
@@ -143,7 +145,7 @@ export function mountPreview(canvas, tip, onPick) {
   }
 
   function drawBond(bond, active) {
-    const color = BOND_COLOR[bond.label] || "#efe2cf";
+    const color = BOND_COLOR[bond.label] || "#d7e7f2";
     const dx = bond.bx - bond.ax;
     const dy = bond.by - bond.ay;
     const len = Math.hypot(dx, dy) || 1;
@@ -178,20 +180,20 @@ export function mountPreview(canvas, tip, onPick) {
     const color = FAMILY_COLOR[atom.family] || "#d08a45";
     const r = atom.sr;
     const gradient = ctx.createRadialGradient(atom.sx - r * 0.35, atom.sy - r * 0.4, r * 0.15, atom.sx, atom.sy, r);
-    gradient.addColorStop(0, "#fff6ea");
+    gradient.addColorStop(0, "#f7fbff");
     gradient.addColorStop(0.45, color);
-    gradient.addColorStop(1, "#1a120e");
+    gradient.addColorStop(1, "#071422");
     ctx.beginPath();
     ctx.fillStyle = gradient;
     ctx.arc(atom.sx, atom.sy, r, 0, Math.PI * 2);
     ctx.fill();
     if (active || atom.armed) {
       ctx.lineWidth = atom.armed ? 2.5 : 1.5;
-      ctx.strokeStyle = atom.armed ? "#e7c27a" : "#f4ecdc";
+      ctx.strokeStyle = atom.armed ? "#3ad0e6" : "#eef7ff";
       ctx.stroke();
     }
-    ctx.fillStyle = "#1a120e";
-    ctx.font = `${Math.max(8, Math.min(12, r * 0.62))}px "Iowan Old Style", Palatino, Georgia, serif`;
+    ctx.fillStyle = "#06111c";
+    ctx.font = `${Math.max(8, Math.min(12, r * 0.62))}px Inter, "Noto Sans", sans-serif`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(atom.name.length > 8 ? atom.name.slice(0, 7) : atom.name, atom.sx, atom.sy);
@@ -199,13 +201,13 @@ export function mountPreview(canvas, tip, onPick) {
 
   function drawCellLabel(cell) {
     ctx.textAlign = "center";
-    ctx.fillStyle = "#f4ecdc";
-    ctx.font = "13px \"Iowan Old Style\", Palatino, Georgia, serif";
+    ctx.fillStyle = "#eef7ff";
+    ctx.font = "13px Inter, \"Noto Sans\", sans-serif";
     ctx.textBaseline = "top";
     const caption = cell.massText ? `${cell.label} · ${cell.massText}` : cell.label;
     ctx.fillText(caption, cell.cx, cell.labelY);
     if (cell.selected) {
-      ctx.strokeStyle = "#e7c27a";
+      ctx.strokeStyle = "#3ad0e6";
       ctx.lineWidth = 1;
       ctx.strokeRect(cell.left + 6, cell.top + 6, Math.max(0, cell.w - 12), Math.max(0, cell.h - 12));
     }

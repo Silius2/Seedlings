@@ -1,0 +1,675 @@
+/* Shared screen for every bench. Rules: docs/sci-screen.md in the project store.
+   Cyan linework on a dark blue field. Chamfered frames, clipped title corners,
+   circular readouts, and neighbor notches that meet without overlap. */
+
+:root {
+  --ground: #06111c;
+  --panel: #0a1c2e;
+  --panel-2: #0e283c;
+  --panel-3: #123248;
+  --field: #071422;
+  --ink: #eef7ff;
+  --muted: #a9c3d4;
+  --hint: #7e9aab;
+  --line: #3ad0e6;
+  --line-dim: #1c6f84;
+  --hot: #bff6ff;
+  --good: #3ddea0;
+  --bad: #ff5d73;
+  --paper: #123248;
+  --paper-ink: #eef7ff;
+  --paper-muted: #a9c3d4;
+  --copper: #3ad0e6;
+  --oxide: #3ad0e6;
+  --magnetic: #3ad0e6;
+  --structural: #d06a3c;
+  --conductive: #d9a15a;
+  --energetic: #e15b34;
+  --reactive: #b5c36a;
+  --inert: #9a9084;
+  --exotic: #5eb0b2;
+  --shape-solo: polygon(
+    14px 0,
+    calc(100% - 28px) 0,
+    100% 20px,
+    100% calc(100% - 14px),
+    calc(100% - 14px) 100%,
+    14px 100%,
+    0 calc(100% - 14px),
+    0 14px
+  );
+  color-scheme: dark;
+  font-family: Inter, "Noto Sans", "Liberation Sans", sans-serif;
+}
+
+*,
+*::before,
+*::after { box-sizing: border-box; }
+
+html { height: 100%; }
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  color: var(--ink);
+  background: var(--ground);
+}
+
+::selection { background: var(--line); color: var(--ground); }
+
+button,
+input,
+select,
+textarea { font: inherit; color: inherit; }
+
+code {
+  font-family: "JetBrains Mono", "Cascadia Mono", ui-monospace, monospace;
+  font-size: 0.86em;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 1px solid var(--hot);
+  outline-offset: 2px;
+}
+
+.shell {
+  max-width: none;
+  width: 100%;
+  min-height: 100dvh;
+  margin: 0;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.layout,
+.bench {
+  flex: 1;
+  gap: 0;
+  align-items: stretch;
+}
+
+.layout {
+  grid-template-rows: minmax(480px, 1.45fr) minmax(260px, 0.72fr);
+}
+
+.bench {
+  grid-template-rows: auto minmax(280px, 0.9fr) minmax(320px, 1fr);
+}
+
+.top,
+.panel {
+  position: relative;
+  border: 0;
+  background: var(--panel);
+  clip-path: var(--shape, var(--shape-solo));
+  --shape: var(--shape-solo);
+  filter:
+    drop-shadow(1px 0 0 var(--line))
+    drop-shadow(-1px 0 0 var(--line))
+    drop-shadow(0 1px 0 var(--line))
+    drop-shadow(0 -1px 0 var(--line));
+}
+
+.panel { padding: 22px 32px 16px 22px; }
+
+.top { padding: 12px 22px 14px; }
+
+.stage-panel {
+  margin: 0 -16px 0 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  --shape: polygon(
+    14px 0,
+    calc(100% - 38px) 0,
+    calc(100% - 16px) 16px,
+    calc(100% - 16px) 52px,
+    calc(100% - 32px) 64px,
+    calc(100% - 32px) 150px,
+    calc(100% - 16px) 162px,
+    calc(100% - 16px) calc(100% - 14px),
+    calc(100% - 14px) 100%,
+    14px 100%,
+    0 calc(100% - 14px),
+    0 14px
+  );
+}
+
+.molecule-panel {
+  margin-left: -16px;
+  z-index: 2;
+  --shape: polygon(
+    32px 0,
+    calc(100% - 28px) 0,
+    100% 20px,
+    100% calc(100% - 14px),
+    calc(100% - 14px) 100%,
+    14px 100%,
+    16px calc(100% - 14px),
+    16px 162px,
+    0 150px,
+    0 64px,
+    16px 52px,
+    16px 16px
+  );
+}
+
+.conditions-panel {
+  z-index: 1;
+  --shape: polygon(
+    14px 0,
+    calc(100% - 28px) 0,
+    100% 20px,
+    100% 32%,
+    calc(100% - 16px) 38%,
+    calc(100% - 16px) 62%,
+    100% 68%,
+    100% calc(100% - 14px),
+    calc(100% - 14px) 100%,
+    14px 100%,
+    0 calc(100% - 14px),
+    0 14px
+  );
+}
+
+.blueprints-panel {
+  margin-left: -16px;
+  z-index: 2;
+  --shape: polygon(
+    30px 0,
+    calc(100% - 28px) 0,
+    100% 20px,
+    100% calc(100% - 14px),
+    calc(100% - 14px) 100%,
+    14px 100%,
+    16px calc(100% - 14px),
+    16px 68%,
+    0 62%,
+    0 38%,
+    16px 32%,
+    16px 14px
+  );
+}
+
+.bench #preview {
+  z-index: 1;
+  --shape: polygon(
+    14px 0,
+    calc(100% - 28px) 0,
+    100% 20px,
+    100% calc(100% - 14px),
+    calc(100% - 14px) 100%,
+    210px 100%,
+    210px calc(100% - 16px),
+    72px calc(100% - 16px),
+    72px 100%,
+    14px 100%,
+    0 calc(100% - 14px),
+    0 14px
+  );
+}
+
+.bench #assembly {
+  margin-top: -16px;
+  z-index: 2;
+  --shape: polygon(
+    14px 16px,
+    72px 16px,
+    72px 0,
+    210px 0,
+    210px 16px,
+    calc(100% - 28px) 16px,
+    100% 36px,
+    100% 32%,
+    calc(100% - 16px) 38%,
+    calc(100% - 16px) 62%,
+    100% 68%,
+    100% calc(100% - 14px),
+    calc(100% - 14px) 100%,
+    14px 100%,
+    0 calc(100% - 14px),
+    0 30px
+  );
+}
+
+.bench #environment {
+  margin-top: -16px;
+  margin-left: -16px;
+  z-index: 2;
+  --shape: polygon(
+    30px 16px,
+    calc(100% - 28px) 16px,
+    100% 36px,
+    100% 32%,
+    calc(100% - 16px) 38%,
+    calc(100% - 16px) 62%,
+    100% 68%,
+    100% calc(100% - 14px),
+    calc(100% - 14px) 100%,
+    14px 100%,
+    16px calc(100% - 14px),
+    16px 68%,
+    0 62%,
+    0 38%,
+    16px 32%,
+    16px 30px
+  );
+}
+
+.bench #readout {
+  position: static;
+  max-height: none;
+  margin-top: -16px;
+  margin-left: -16px;
+  z-index: 2;
+  --shape: polygon(
+    30px 16px,
+    calc(100% - 28px) 16px,
+    100% 36px,
+    100% calc(100% - 14px),
+    calc(100% - 14px) 100%,
+    14px 100%,
+    16px calc(100% - 14px),
+    16px 68%,
+    0 62%,
+    0 38%,
+    16px 32%,
+    16px 30px
+  );
+}
+
+.stage-panel .stage { flex: 1; min-height: 320px; }
+.stage-panel #lattice { height: 100%; min-height: 320px; }
+.bench #preview { display: flex; flex-direction: column; min-height: 0; }
+.bench #preview .stage { flex: 1; height: auto; min-height: 220px; }
+
+.eyebrow,
+h1,
+h2,
+h3,
+.stoich caption,
+.balance caption,
+.structure h3 {
+  display: inline-block;
+  width: auto;
+  margin: 0 0 6px;
+  padding: 2px 18px 2px 8px;
+  color: var(--hot);
+  background:
+    linear-gradient(var(--hot), var(--hot)) 0 0 / calc(100% - 12px) 1px no-repeat,
+    linear-gradient(var(--hot), var(--hot)) 0 0 / 1px 100% no-repeat,
+    linear-gradient(var(--hot), var(--hot)) 0 100% / 100% 1px no-repeat,
+    linear-gradient(var(--hot), var(--hot)) 100% 12px / 1px calc(100% - 12px) no-repeat,
+    linear-gradient(135deg, transparent 46%, var(--hot) 46% 54%, transparent 54%) 100% 0 / 14px 14px no-repeat,
+    rgba(58, 208, 230, 0.1);
+  font-size: 0.72rem;
+  font-weight: 650;
+  letter-spacing: 0.14em;
+  line-height: 1.45;
+  text-transform: uppercase;
+}
+
+h1 {
+  margin: 4px 0 0;
+  padding: 4px 26px 4px 10px;
+  color: var(--ink);
+  font-size: 1.55rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  line-height: 1.1;
+  background:
+    linear-gradient(var(--hot), var(--hot)) 0 0 / calc(100% - 18px) 1px no-repeat,
+    linear-gradient(var(--hot), var(--hot)) 0 0 / 1px 100% no-repeat,
+    linear-gradient(var(--hot), var(--hot)) 0 100% / 100% 1px no-repeat,
+    linear-gradient(var(--hot), var(--hot)) 100% 16px / 1px calc(100% - 16px) no-repeat,
+    linear-gradient(135deg, transparent 46%, var(--hot) 46% 54%, transparent 54%) 100% 0 / 20px 20px no-repeat,
+    rgba(58, 208, 230, 0.14);
+}
+
+.eyebrow { color: var(--line); }
+
+.lede,
+.hint,
+.status { color: var(--muted); }
+
+.panel-head h2,
+.title-row h2 { margin: 0; }
+
+.summary,
+.verdict {
+  display: block;
+  max-width: 100%;
+  margin: 8px 0;
+  padding: 8px 20px 8px 10px;
+  color: var(--ink);
+  background:
+    linear-gradient(var(--line), var(--line)) 0 0 / calc(100% - 12px) 1px no-repeat,
+    linear-gradient(var(--line), var(--line)) 0 0 / 1px 100% no-repeat,
+    linear-gradient(var(--line), var(--line)) 0 100% / 100% 1px no-repeat,
+    linear-gradient(var(--line), var(--line)) 100% 12px / 1px calc(100% - 12px) no-repeat,
+    linear-gradient(135deg, transparent 46%, var(--line) 46% 54%, transparent 54%) 100% 0 / 14px 14px no-repeat,
+    var(--panel-3);
+}
+
+.verdict.ok { color: var(--good); }
+.verdict.bad { color: var(--bad); }
+
+.stage,
+.charge-graph,
+.catalog details,
+#molecule-list details,
+.preview-stage {
+  background: var(--panel-2);
+  border: 0;
+  padding: 8px 10px;
+  clip-path: polygon(
+    10px 0,
+    calc(100% - 16px) 0,
+    100% 12px,
+    100% calc(100% - 10px),
+    calc(100% - 10px) 100%,
+    10px 100%,
+    0 calc(100% - 10px),
+    0 10px
+  );
+}
+
+.stage,
+.preview-stage { padding: 0; }
+
+.slip {
+  background: var(--panel-3);
+  color: var(--ink);
+  border-color: transparent;
+  box-shadow: none;
+  clip-path: var(--shape, var(--shape-solo));
+}
+
+.layout .slip {
+  --shape: var(--shape-solo);
+  filter:
+    drop-shadow(1px 0 0 var(--line-dim))
+    drop-shadow(-1px 0 0 var(--line-dim))
+    drop-shadow(0 1px 0 var(--line-dim))
+    drop-shadow(0 -1px 0 var(--line-dim));
+}
+
+.slip.failure { box-shadow: inset 3px 0 0 var(--bad); }
+
+.toolbar button,
+.speeds button,
+.folders button,
+.blueprint-tools button,
+.new-folder button,
+.inlet-tools button,
+.chips button,
+.catalog button.row,
+.blueprint-row,
+.blueprint-line .drop,
+#play,
+#step,
+#reset-play,
+#open-chemistry,
+#clear,
+.reset,
+.fold,
+.remove,
+.stepper button,
+.add-charge,
+.save-molecule button {
+  background: var(--field);
+  color: var(--ink);
+  border: 1px solid var(--line-dim);
+  border-radius: 0;
+  clip-path: polygon(
+    6px 0,
+    calc(100% - 6px) 0,
+    100% 6px,
+    100% calc(100% - 6px),
+    calc(100% - 6px) 100%,
+    6px 100%,
+    0 calc(100% - 6px),
+    0 6px
+  );
+}
+
+.toolbar button[aria-pressed="true"],
+.speeds button[aria-pressed="true"],
+.folders button[aria-pressed="true"],
+.inlet-tools button[aria-pressed="true"],
+.chips button[aria-pressed="true"],
+.catalog button.row[aria-pressed="true"],
+.blueprint-row[aria-pressed="true"] {
+  background: var(--line);
+  color: var(--ground);
+  border-color: var(--line);
+}
+
+.toolbar button:hover,
+.speeds button:hover,
+.blueprint-tools button:hover,
+.inlet-tools button:hover,
+.chips button:hover,
+#play:hover,
+#step:hover,
+#reset-play:hover,
+#open-chemistry:hover,
+#clear:hover,
+.reset:hover,
+.fold:hover,
+.remove:hover,
+.stepper button:hover,
+.add-charge:hover,
+.save-molecule button:hover {
+  color: var(--hot);
+  border-color: var(--line);
+}
+
+.toolbar button[aria-pressed="true"]:hover,
+.speeds button[aria-pressed="true"]:hover,
+.chips button[aria-pressed="true"]:hover {
+  color: var(--ground);
+}
+
+input:not([type="range"]),
+select,
+textarea,
+.unit input,
+.field input,
+.field select,
+.field textarea,
+.time-readout input,
+.new-folder input,
+.charge input[type="number"],
+.save-molecule input,
+.save-molecule textarea {
+  background: var(--field);
+  color: var(--ink);
+  border: 1px solid var(--line-dim);
+  border-radius: 0;
+}
+
+input[type="range"] { accent-color: var(--line); }
+
+.time-readout input,
+.posted b {
+  width: 4.4rem;
+  height: 4.4rem;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--field);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 4px rgba(58, 208, 230, 0.2);
+  font-family: "JetBrains Mono", "Cascadia Mono", ui-monospace, monospace;
+  font-size: 0.78rem;
+  text-align: center;
+  clip-path: none;
+}
+
+.posted {
+  align-items: center;
+}
+
+.posted b {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 600;
+}
+
+.banner {
+  padding: 6px 10px;
+  background: var(--panel-2);
+  color: var(--ink);
+  border: 0;
+  border-left: 0;
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+  box-shadow: inset 3px 0 0 var(--line-dim);
+}
+
+.banner.ok { box-shadow: inset 3px 0 0 var(--good); }
+
+.banner.bad {
+  background: #3a1422;
+  color: #ffe8ec;
+  box-shadow: inset 3px 0 0 var(--bad);
+}
+
+.element {
+  background: var(--field);
+  color: var(--ink);
+  border: 1px solid var(--line-dim);
+  border-top: 3px solid var(--swatch, var(--line));
+  border-radius: 0;
+  clip-path: polygon(
+    8px 0,
+    calc(100% - 8px) 0,
+    100% 8px,
+    100% calc(100% - 8px),
+    calc(100% - 8px) 100%,
+    8px 100%,
+    0 calc(100% - 8px),
+    0 8px
+  );
+}
+
+.element.transition { background: var(--panel-2); }
+.element.in-formula { background: var(--panel-3); box-shadow: inset 0 0 0 1px var(--swatch, var(--line)); }
+.element:hover,
+.catalog-items button:hover,
+#molecule-list .catalog-items button:hover,
+.blueprint-row:hover,
+.catalog button.row:hover { background: var(--panel-3); }
+
+.element.in-formula:hover { background: #18425c; }
+
+#molecule-list .catalog-items button[aria-pressed="true"] {
+  background: var(--panel-3);
+  box-shadow: inset 2px 0 0 var(--line);
+}
+
+.row { background: var(--field); }
+
+.track { background: #082033; }
+.fill { background: var(--line); }
+
+.meter-top code,
+.group h3,
+.slip h2,
+.slip .hint,
+.slip .summary,
+.slip .formula { color: var(--hot); }
+
+.slip .summary,
+.slip .formula { color: var(--ink); }
+
+.badge {
+  background: var(--panel-2);
+  color: var(--ink);
+  border: 1px solid var(--line-dim);
+}
+
+.badge.local,
+.token {
+  background: var(--field);
+  color: var(--hot);
+}
+
+.return a { color: var(--line); }
+
+#open-chemistry,
+.save-molecule button,
+.add-charge {
+  background: var(--panel-3);
+  color: var(--ink);
+}
+
+.add-charge { background: var(--good); color: var(--ground); }
+
+.charge-graph canvas,
+.stage { background-color: var(--field); }
+
+.preview-tip {
+  background: var(--hot);
+  color: var(--ground);
+}
+
+.fine,
+.save-molecule,
+.formulas,
+.timeline,
+.inputs { border-top: 0; }
+
+.formulas code,
+.fail-nums b { color: var(--hot); }
+
+.swatch.single { border-top-color: #d7e7f2; }
+
+.control-top label,
+.field span,
+#molecule-list summary,
+.catalog summary {
+  color: var(--hot);
+}
+
+#molecule-list .catalog-items button,
+.catalog-items button,
+.catalog button.row,
+.blueprint-row {
+  border-color: rgba(58, 208, 230, 0.22);
+}
+
+.pocket { border-color: var(--line-dim); }
+
+* { scrollbar-color: var(--line-dim) var(--field); }
+
+@media (max-width: 980px) {
+  .shell { height: auto; overflow: visible; }
+  .layout,
+  .bench {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .stage-panel,
+  .molecule-panel,
+  .conditions-panel,
+  .blueprints-panel,
+  .bench #palette,
+  .bench #preview,
+  .bench #assembly,
+  .bench #environment,
+  .bench #readout {
+    margin: 0;
+    height: auto;
+    --shape: var(--shape-solo);
+  }
+  .stage-panel #lattice { height: min(70vh, 640px); }
+  .bench #preview .stage { flex: none; height: 300px; }
+}
