@@ -1,4 +1,4 @@
-// One tick of a printed component: heat, charge, magnetic movement, stacks.
+// One tick of a printed component: flow heat, stored charge, magnetic movement, stacks.
 // A tick is the smallest time unit inside a component.
 // Flood marks are stored on cells and never read here.
 // Editing belongs to the caller, and only the tick-0 lattice is editable.
@@ -14,9 +14,12 @@ export const DIRS = Object.freeze([
 ]);
 
 export const ENTRY_HEAT = 18;
-export const FRAME_CAP = 600;
+// A million ticks is finite, and at 32× it is many hours. A usual session never meets it.
+export const FRAME_CAP = 1_000_000;
 export const DEFAULT_APPLIED_CURRENT = 1;
-export const APPLIED_CURRENT_MAX = 5;
+export const APPLIED_CURRENT_MAX = 1;
+// Charge a circuit tile can take before the supply has nowhere left to go.
+const CHARGE_PER_TILE = 240;
 export const INLET_KINDS = Object.freeze(["warp", "strange", "flux"]);
 const SOLVE_PASSES = 2000;
 const VANISH = 0.002;
@@ -56,7 +59,7 @@ function copyInlets(world) {
 }
 
 export function emptyWorld() {
-  return { cells: {}, marks: {}, inlets: blankInlets(), nextUid: 1 };
+  return { cells: {}, marks: {}, inlets: blankInlets(), nextUid: 1, charge: 0 };
 }
 
 export function setInlet(world, kind, cell) {
@@ -78,7 +81,14 @@ export function cloneWorld(world) {
   for (const [key, kinds] of Object.entries(world.marks || {})) {
     if (kinds && kinds.length) marks[key] = [...kinds];
   }
-  return { cells, marks, inlets: copyInlets(world), nextUid: world.nextUid || 1 };
+  return {
+    cells,
+    marks,
+    inlets: copyInlets(world),
+    nextUid: world.nextUid || 1,
+    charge: Number(world.charge) || 0,
+    chargeMax: Number(world.chargeMax) || 0,
+  };
 }
 
 function sortedCellKeys(cells) {
@@ -324,6 +334,68 @@ export function cellForces(world, x, y, conditions, potentials) {
   return { received, apart, hold, height: stack.length };
 }
 
+function circuitCapacity(world, conditions) {
+  let max = 0;
+  for (const key of sortedCellKeys(world.cells)) {
+    const driver = driverOf(world.cells[key], conditions);
+    if (!driver) continue;
+    max += CHARGE_PER_TILE + driver.trait.storage;
+  }
+  return max;
+}
+
+function acceptedCurrent(applied) {
+  const value = Number.isFinite(applied) ? applied : 1;
+  return Math.min(1, Math.max(0, value));
+}
+
+// Heat follows the charge that actually entered this tick. A tile's share is
+// its share of the electrical flow. Nothing here leaves the component.
+function heatFromFlow(world, conditions, potentials, delta) {
+  if (!(delta > 0)) return;
+  const nodes = [];
+  for (const key of sortedCellKeys(world.cells)) {
+    const driver = driverOf(world.cells[key], conditions);
+    if (!driver) continue;
+    const { x, y } = parseKey(key);
+    nodes.push({
+      key,
+      x,
+      y,
+      tile: driver.tile,
+      g: driver.trait.conductivity / 100,
+      leak: VANISH * (1 - driver.trait.storage / 100),
+    });
+  }
+  const index = new Map(nodes.map((node, i) => [node.key, i]));
+  const value = nodes.map((node) => potentials[node.key] || 0);
+  const flows = nodes.map((_, i) => Math.abs(nodeFlow(nodes, index, value, i)));
+  const total = flows.reduce((sum, flow) => sum + flow, 0);
+  if (!(total > 0)) {
+    const origin = nodes.find((node) => node.key === "0,0");
+    if (origin) origin.tile.temperature += ENTRY_HEAT * delta;
+    return;
+  }
+  nodes.forEach((node, i) => {
+    node.tile.temperature += ENTRY_HEAT * delta * (flows[i] / total);
+  });
+}
+
+function absorbCharge(world, conditions, applied, solved) {
+  const max = circuitCapacity(world, conditions);
+  const prev = Number.isFinite(world.charge) ? Math.max(0, world.charge) : 0;
+  const room = max > 0 ? Math.max(0, 1 - prev / max) : 0;
+  const originOn = Boolean(driverOf(world.cells["0,0"] || [], conditions));
+  const phi = solved.potentials["0,0"] || 0;
+  const offer = originOn && phi > 0 ? acceptedCurrent(applied) : 0;
+  const entered = offer * room;
+  world.charge = Math.min(max, prev + entered);
+  world.chargeMax = max;
+  heatFromFlow(world, conditions, solved.potentials, world.charge - prev);
+}
+
+// Neighbour and stack exchange is conservative: each pair's deltas sum to
+// zero, so heat never leaves the component. A conductive path is not a vent.
 function exchangeTemperature(world, conditions) {
   const tiles = [];
   for (const key of sortedCellKeys(world.cells)) {
@@ -498,6 +570,8 @@ export function evaluate(world, conditions, potentials) {
 
 export function assess(world, conditions, supply = {}) {
   const solved = solveSupply(world, conditions, supply.applied ?? Infinity);
+  world.chargeMax = circuitCapacity(world, conditions);
+  if (!Number.isFinite(world.charge)) world.charge = 0;
   const failures = evaluate(world, conditions, solved.potentials);
   return {
     potentials: solved.potentials,
@@ -537,18 +611,11 @@ export function failureBounds(world, conditions) {
   return { count, tLow, tHigh, pLow, pHigh, breakdown, shock };
 }
 
-function warmOrigin(world, potentials) {
-  const stack = world.cells["0,0"];
-  const phi = potentials["0,0"] || 0;
-  if (!stack || phi < POWERED_AT) return;
-  for (const tile of stack) tile.temperature += ENTRY_HEAT * phi;
-}
-
 export function step(world, conditions, tick, supply = {}) {
   const applied = supply.applied ?? Infinity;
   const next = cloneWorld(world);
   const before = solveSupply(next, conditions, applied);
-  warmOrigin(next, before.potentials);
+  absorbCharge(next, conditions, applied, before);
   exchangeTemperature(next, conditions);
   const moves = applyMagneticMoves(next, conditions, before.potentials);
   const breaks = resolveStacks(next, conditions, before.potentials, tick);

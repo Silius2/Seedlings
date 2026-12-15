@@ -6,6 +6,7 @@ import {
   addTile,
   assess,
   cellForces,
+  cloneWorld,
   emptyWorld,
   setInlet,
   solvePotentials,
@@ -264,8 +265,52 @@ test("flood marks are stored and do not move or count as tiles", () => {
   assert.equal((done.world.cells["4,4"] || []).length, 1);
 });
 
-test("the run lasts 600 ticks", () => {
-  assert.equal(FRAME_CAP, 600);
+test("the run stays finite and past a usual session", () => {
+  assert.equal(FRAME_CAP, 1_000_000);
+  assert.equal(Number.isFinite(FRAME_CAP), true);
+});
+
+test("a tick introduces at most 1 charge and heats from that change", () => {
+  const world = emptyWorld();
+  put(world, 0, 0, "Aetherine", "el_aetherine", { el_aetherine: 1 });
+  const open = step(world, POST, 1, { applied: 5 });
+  const gained = open.world.cells["0,0"][0].temperature - 290;
+  assert.ok(open.world.charge > 0);
+  assert.ok(open.world.charge <= 1);
+  assert.ok(gained > 1);
+  const full = cloneWorld(open.world);
+  full.charge = full.chargeMax * 0.999;
+  const before = full.cells["0,0"][0].temperature;
+  const late = step(full, POST, 2, { applied: 1 });
+  const trickle = late.world.cells["0,0"][0].temperature - before;
+  assert.ok(trickle > 0);
+  assert.ok(trickle < gained * 0.05);
+  const dry = step(world, POST, 1, { applied: 0 });
+  assert.equal(dry.world.charge, 0);
+  assert.ok(Math.abs(dry.world.cells["0,0"][0].temperature - 290) < 1e-9);
+});
+
+test("a tile off the circuit takes no electrical heat", () => {
+  const world = emptyWorld();
+  put(world, 0, 0, "Dielectric", "mol_dielectric", { el_galvan: 1, el_vitrin: 1 });
+  const done = step(world, POST, 1, { applied: 1 });
+  assert.equal(done.moves.length, 0);
+  assert.equal(done.world.charge, 0);
+  assert.ok(Math.abs(done.world.cells["0,0"][0].temperature - 290) < 1e-9);
+});
+
+test("flow heat shared with a neighbour stays in the component", () => {
+  const world = emptyWorld();
+  put(world, 0, 0, "Aetherine", "el_aetherine", { el_aetherine: 1 });
+  put(world, 1, 0, "Aetherine", "el_aetherine", { el_aetherine: 1 });
+  const done = step(world, POST, 1, { applied: 1 });
+  const origin = done.world.cells["0,0"][0].temperature;
+  const neighbour = done.world.cells["1,0"][0].temperature;
+  assert.ok(origin > 290);
+  assert.ok(neighbour > 290);
+  const added = origin + neighbour - 580;
+  assert.ok(added > 1);
+  assert.ok(added < 40);
 });
 
 test("current above the applied current flows out and the field sags", () => {
