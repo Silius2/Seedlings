@@ -25,6 +25,7 @@
           <div class="toolbar" role="toolbar" aria-label="Lattice tools">
             <button type="button" data-tool="select" aria-pressed="false">Select</button>
             <button type="button" id="undo" title="Undo (Ctrl+Z)" disabled>Undo</button>
+            <button type="button" id="redo" title="Redo (Ctrl+Shift+Z, Ctrl+Y)" disabled>Redo</button>
             <button type="button" id="lattice-cut" title="Cut (Ctrl+X)">Cut</button>
             <button type="button" id="lattice-copy" title="Copy (Ctrl+C)">Copy</button>
             <span class="tool-gap" aria-hidden="true"></span>
@@ -43,13 +44,16 @@
             <div class="timeline-top">
               <button type="button" id="reset-play">Reset</button>
               <button type="button" id="play">Play</button>
+              <button type="button" id="step" aria-label="Advance one frame" title="Advance one frame">→</button>
               <div class="speeds" role="group" aria-label="Simulation speed">
                 <button type="button" data-speed="1" aria-pressed="true">1×</button>
                 <button type="button" data-speed="2" aria-pressed="false">2×</button>
                 <button type="button" data-speed="4" aria-pressed="false">4×</button>
                 <button type="button" data-speed="8" aria-pressed="false">8×</button>
+                <button type="button" data-speed="16" aria-pressed="false">16×</button>
+                <button type="button" data-speed="18" aria-pressed="false">18×</button>
               </div>
-              <p id="time-readout" class="time-readout">Tick 0</p>
+              <p class="time-readout">Tick <input id="tick-jump" type="number" min="0" step="1" value="0" aria-label="Jump to a simulated tick"> of <span id="tick-last">0</span></p>
             </div>
             <div class="scrub-row">
               <span>Initial</span>
@@ -65,11 +69,15 @@
                 <div class="control-top">
                   <label for="current-num">Electricity</label>
                   <span class="unit">
-                    <input id="current-num" type="number" min="0" max="5" step="0.01" value="1" inputmode="decimal" aria-label="Applied current">
+                    <input id="current-num" type="number" min="0" max="1" step="0.01" value="1" inputmode="decimal" aria-label="Applied current">
                   </span>
                 </div>
-                <input id="current" type="range" min="0" max="5" step="0.01" value="1" aria-label="Applied current slider">
+                <input id="current" type="range" min="0" max="1" step="0.01" value="1" aria-label="Applied current slider">
                 <div id="scale-current" class="scale" aria-hidden="true"></div>
+                <details id="charge-graph" class="charge-graph" open>
+                  <summary>Total charge</summary>
+                  <canvas id="charge-canvas" width="640" height="96" aria-label="Total charge over the simulation"></canvas>
+                </details>
                 <p id="current-readout" class="fail-nums">Current on (0,0) follows the conductive tile there.</p>
               </div>
               <div class="inlet-tools" role="group" aria-label="Warp, strange matter, and flux inlets">
@@ -77,7 +85,7 @@
                 <button type="button" data-inlet="strange" aria-pressed="false">Strange</button>
                 <button type="button" data-inlet="flux" aria-pressed="false">Flux</button>
               </div>
-              <p class="hint">Arm Warp, Strange, or Flux, then click the lattice to place that inlet. The button stays selected. Click it again to remove the inlet. One of each. A click anywhere else only puts the button down. Changing electricity or an inlet while the run is playing marks that tick. If the playhead is earlier, that tick becomes the end and the run continues.</p>
+              <p class="hint">Arm Warp, Strange, or Flux, then click the lattice to place that inlet. The button stays selected. Click it again to remove the inlet. One of each. A click anywhere else only puts the button down. Electricity can introduce at most 1 per tick. Changing it while paused waits: the keyframe is written when playback resumes. Changing it while the run is playing marks that tick. If the playhead is earlier, that tick becomes the end and the run continues. The graph under the scrollbar is the total charge of this simulation.</p>
             </div>
           </div>
         </section>

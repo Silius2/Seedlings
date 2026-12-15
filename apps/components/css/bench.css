@@ -142,6 +142,7 @@ h2 { color: #e4c39a; }
 .blueprint-tools button,
 .new-folder button,
 #play,
+#step,
 #reset-play,
 #open-chemistry,
 .reset {
@@ -165,6 +166,7 @@ h2 { color: #e4c39a; }
 .blueprint-tools button:hover,
 .inlet-tools button:hover,
 #play:hover,
+#step:hover,
 #reset-play:hover,
 #open-chemistry:hover,
 .reset:hover { color: var(--ink); border-color: var(--copper); }
@@ -234,6 +236,25 @@ h2 { color: #e4c39a; }
 .timeline { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--line); }
 .timeline-top { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
 .time-readout { margin: 0 0 0 auto; font-variant-numeric: tabular-nums; }
+.time-readout input {
+  width: 6.5rem;
+  margin: 0 4px;
+  padding: 2px 6px;
+  background: #1a1612;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  font-variant-numeric: tabular-nums;
+}
+.charge-graph { margin-top: 8px; }
+.charge-graph summary { cursor: pointer; color: var(--muted); font-size: 0.86rem; }
+.charge-graph canvas {
+  width: 100%;
+  height: 96px;
+  display: block;
+  margin-top: 6px;
+  background: #120e0b;
+  border: 1px solid #3a3128;
+}
 
 .scrub-row {
   display: grid;
