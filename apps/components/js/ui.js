@@ -54,6 +54,7 @@ const tickJump = document.querySelector("#tick-jump");
 const tickLast = document.querySelector("#tick-last");
 const stepButton = document.querySelector("#step");
 const chargeCanvas = document.querySelector("#charge-canvas");
+const heatCanvas = document.querySelector("#heat-canvas");
 const overlay = document.querySelector("#chemistry-overlay");
 const chemistryFrame = document.querySelector("#chemistry-frame");
 const moleculeList = document.querySelector("#molecule-list");
@@ -202,6 +203,10 @@ function retimeline() {
   playButton.textContent = "Play";
   pendingApplied = null;
   layout.charge = 0;
+  layout.heatLoss = 0;
+  for (const stack of Object.values(layout.cells)) {
+    for (const tile of stack) tile.charge = 0;
+  }
   normalizeTemps(layout);
   const applied = currentApplied();
   appliedEvents = [{ second: 0, applied }];
@@ -473,14 +478,14 @@ function showLayoutReset() {
   }, 3600);
 }
 
-function paintCharge() {
-  const width = chargeCanvas.clientWidth;
+function paintSeries(canvas, series, summary, text, fill, stroke) {
+  const width = canvas.clientWidth;
   const height = 96;
   if (width < 2) return;
   const dpr = window.devicePixelRatio || 1;
-  chargeCanvas.width = Math.round(width * dpr);
-  chargeCanvas.height = Math.round(height * dpr);
-  const ctx = chargeCanvas.getContext("2d");
+  canvas.width = Math.round(width * dpr);
+  canvas.height = Math.round(height * dpr);
+  const ctx = canvas.getContext("2d");
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, width, height);
   ctx.fillStyle = "#120e0b";
@@ -490,19 +495,10 @@ function paintCharge() {
   const plotH = height - pad * 2;
   ctx.strokeStyle = "#3a3128";
   ctx.strokeRect(pad, pad, plotW, plotH);
-  const series = frames.map((frame) => Number(frame.world?.charge) || 0);
-  let ceiling = 0;
-  let peak = 0;
-  for (let i = 0; i < frames.length; i += 1) {
-    ceiling = Math.max(ceiling, Number(frames[i].world?.chargeMax) || 0);
-    peak = Math.max(peak, series[i]);
-  }
-  const summary = document.querySelector("#charge-graph summary");
-  const shown = series[Math.min(index, Math.max(0, series.length - 1))] || 0;
-  summary.textContent = ceiling > 0
-    ? `Total charge ${shown.toFixed(1)} of ${Math.round(ceiling)}`
-    : "Total charge";
+  if (summary) summary.textContent = text;
   if (series.length === 0) return;
+  let peak = 0;
+  for (const value of series) peak = Math.max(peak, value);
   const top = Math.max(peak, 1e-6);
   const point = (i) => ({
     x: pad + (series.length === 1 ? 0 : (i / (series.length - 1)) * plotW),
@@ -518,7 +514,7 @@ function paintCharge() {
   ctx.lineTo(end.x, pad + plotH);
   ctx.lineTo(point(0).x, pad + plotH);
   ctx.closePath();
-  ctx.fillStyle = "rgba(196, 122, 58, 0.55)";
+  ctx.fillStyle = fill;
   ctx.fill();
   ctx.beginPath();
   series.forEach((_, i) => {
@@ -526,7 +522,7 @@ function paintCharge() {
     if (i === 0) ctx.moveTo(at.x, at.y);
     else ctx.lineTo(at.x, at.y);
   });
-  ctx.strokeStyle = "#e7a15a";
+  ctx.strokeStyle = stroke;
   ctx.lineWidth = 2;
   ctx.stroke();
   const playX = point(Math.min(index, series.length - 1)).x;
@@ -536,6 +532,28 @@ function paintCharge() {
   ctx.moveTo(playX, pad);
   ctx.lineTo(playX, pad + plotH);
   ctx.stroke();
+}
+
+function paintCharge() {
+  const series = frames.map((frame) => Number(frame.world?.charge) || 0);
+  let ceiling = 0;
+  for (const frame of frames) ceiling = Math.max(ceiling, Number(frame.world?.chargeMax) || 0);
+  const shown = series[Math.min(index, Math.max(0, series.length - 1))] || 0;
+  const summary = document.querySelector("#charge-graph summary");
+  const text = ceiling > 0
+    ? `Total charge ${shown.toFixed(2)} of ${Math.round(ceiling)}`
+    : "Total charge";
+  paintSeries(chargeCanvas, series, summary, text, "rgba(196, 122, 58, 0.55)", "#e7a15a");
+  const lost = frames.map((frame) => Number(frame.world?.heatLoss) || 0);
+  const lostNow = lost[Math.min(index, Math.max(0, lost.length - 1))] || 0;
+  paintSeries(
+    heatCanvas,
+    lost,
+    document.querySelector("#heat-graph summary"),
+    `Charge lost to heat ${lostNow.toFixed(2)}`,
+    "rgba(224, 112, 112, 0.45)",
+    "#f0a0a0",
+  );
 }
 
 function syncTimeline() {
@@ -574,14 +592,18 @@ function syncInputs() {
   if (document.activeElement !== currentNum) currentNum.value = formatCurrent(applied);
   if (document.activeElement !== currentRange) currentRange.value = String(applied);
   const supply = frame ? frame.supply : null;
+  const originCharge = supply ? Number(supply.originCharge ?? supply.originCurrent) : 0;
+  const appliedNow = supply ? Number(supply.applied) : applied;
   if (!supply) {
-    currentReadout.textContent = "Current on (0,0) follows the conductive tile there.";
-  } else if (supply.outflow > 1e-9) {
-    currentReadout.innerHTML = `Current on (0,0) is <b>${formatCurrent(supply.originCurrent)}</b>, above the applied <b>${formatCurrent(supply.applied)}</b>, so <b>${formatCurrent(supply.outflow)}</b> flows out.`;
-  } else if (supply.originCurrent > 0) {
-    currentReadout.innerHTML = `Current on (0,0) is <b>${formatCurrent(supply.originCurrent)}</b>. Applied <b>${formatCurrent(supply.applied)}</b>, so current enters.`;
+    currentReadout.textContent = "Charge on (0,0) follows the conductive tile there.";
+  } else if (!supply.originConducts && originCharge === 0 && !(supply.entered > 0)) {
+    currentReadout.innerHTML = `No conductive tile on (0,0). Applied charge is <b>${formatCurrent(appliedNow)}</b>.`;
+  } else if (originCharge > appliedNow + 1e-9) {
+    currentReadout.innerHTML = `Charge on (0,0) is <b>${formatCurrent(originCharge)}</b>, above the applied <b>${formatCurrent(appliedNow)}</b>, so charge flows out.`;
+  } else if (appliedNow > originCharge + 1e-9) {
+    currentReadout.innerHTML = `Charge on (0,0) is <b>${formatCurrent(originCharge)}</b>. Applied charge is <b>${formatCurrent(appliedNow)}</b>, so charge flows in.`;
   } else {
-    currentReadout.innerHTML = `No current on (0,0). Applied <b>${formatCurrent(supply.applied)}</b>.`;
+    currentReadout.innerHTML = `Charge on (0,0) matches the applied charge <b>${formatCurrent(appliedNow)}</b>.`;
   }
   const last = Math.max(0, frames.length - 1);
   stampsEl.innerHTML = stampList.map((stamp) => {
@@ -1670,8 +1692,10 @@ window.addEventListener("resize", () => {
   paintCharge();
 });
 document.querySelector("#charge-graph").addEventListener("toggle", () => paintCharge());
+document.querySelector("#heat-graph").addEventListener("toggle", () => paintCharge());
 new ResizeObserver(() => paint()).observe(lattice);
 new ResizeObserver(() => paintCharge()).observe(chargeCanvas);
+new ResizeObserver(() => paintCharge()).observe(heatCanvas);
 
 restore();
 writeConditionInputs();
@@ -1680,6 +1704,10 @@ for (const item of document.querySelectorAll("[data-tool]")) {
   item.setAttribute("aria-pressed", item.dataset.tool === tool ? "true" : "false");
 }
 layout.charge = 0;
+layout.heatLoss = 0;
+for (const stack of Object.values(layout.cells)) {
+  for (const tile of stack) tile.charge = 0;
+}
 normalizeTemps(layout);
 const world = cloneWorld(layout);
 frames = [{ second: 0, world, ...assess(world, conditions, { applied: appliedAt(0) }), moves: [] }];

@@ -1,4 +1,4 @@
-// One tick of a printed component: flow heat, stored charge, magnetic movement, stacks.
+// One tick of a printed component: charge on conductive tiles, heat from a rising charge, magnetic movement, stacks.
 // A tick is the smallest time unit inside a component.
 // Flood marks are stored on cells and never read here.
 // Editing belongs to the caller, and only the tick-0 lattice is editable.
@@ -18,20 +18,14 @@ export const ENTRY_HEAT = 18;
 export const FRAME_CAP = 1_000_000;
 export const DEFAULT_APPLIED_CURRENT = 1;
 export const APPLIED_CURRENT_MAX = 1;
-// Charge a circuit tile can take before the supply has nowhere left to go.
-const CHARGE_PER_TILE = 240;
 export const INLET_KINDS = Object.freeze(["warp", "strange", "flux"]);
-const SOLVE_PASSES = 2000;
-const VANISH = 0.002;
 
-// Current on a tile that carries charge. λ is the share storage does not hold.
-// I = λφ + Σ g (φ − φ_neighbour)
-// g = 2 g_a g_b / (g_a + g_b), g_a = σ / 100
-// λ = 0.002 (1 − χ / 100)
-// Conductivity carries current between tiles. Storage keeps the rest: χ = 100
-// holds the charge (λ = 0). A magnetic tile is on the circuit too.
-// When I(0,0) at full entry is higher than the applied current, the excess
-// flows out and every potential scales by I_applied / I(0,0).
+// Each conductive tile holds one charge. Applied electricity is a virtual tile
+// of that charge touching (0,0). Conductivity g = σ / 100 is the share of a
+// charge difference that moves in one tick, through g = 2 g_a g_b / (g_a + g_b)
+// between tiles. Of the charge that arrives, g / (1 + g) is lost to heat and
+// the tile heats. The rest is stored. When the virtual charge is below the
+// center tile, charge flows out and the total sinks, with no heat from that fall.
 
 export function cellKey(x, y) {
   return `${x},${y}`;
@@ -59,7 +53,7 @@ function copyInlets(world) {
 }
 
 export function emptyWorld() {
-  return { cells: {}, marks: {}, inlets: blankInlets(), nextUid: 1, charge: 0 };
+  return { cells: {}, marks: {}, inlets: blankInlets(), nextUid: 1, charge: 0, chargeMax: 0, heatLoss: 0 };
 }
 
 export function setInlet(world, kind, cell) {
@@ -88,6 +82,7 @@ export function cloneWorld(world) {
     nextUid: world.nextUid || 1,
     charge: Number(world.charge) || 0,
     chargeMax: Number(world.chargeMax) || 0,
+    heatLoss: Number(world.heatLoss) || 0,
   };
 }
 
@@ -166,85 +161,107 @@ function linkConductance(a, b) {
   return (2 * a * b) / sum;
 }
 
-function nodeFlow(nodes, index, value, i) {
-  let flow = nodes[i].leak * value[i];
-  for (const dir of DIRS) {
-    const j = index.get(cellKey(nodes[i].x + dir.x, nodes[i].y + dir.y));
-    if (j === undefined) continue;
-    const gij = linkConductance(nodes[i].g, nodes[j].g);
-    flow += gij * (value[i] - value[j]);
-  }
-  return flow;
+function clampCharge(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return 0;
+  return Math.min(1, Math.max(0, number));
 }
 
-function relaxPotentials(world, conditions) {
+export function appliedChargeOf(applied) {
+  if (!Number.isFinite(applied)) return 1;
+  return clampCharge(applied);
+}
+
+function chargeNodes(world, conditions) {
   const nodes = [];
   for (const key of sortedCellKeys(world.cells)) {
-    const driver = driverOf(world.cells[key], conditions);
-    if (!driver) continue;
     const { x, y } = parseKey(key);
-    const storage = driver.trait.storage;
-    nodes.push({
-      key,
-      x,
-      y,
-      g: driver.trait.conductivity / 100,
-      leak: VANISH * (1 - storage / 100),
-      conductivity: driver.trait.conductivity,
-      strength: driver.trait.strength,
-      storage,
-    });
-  }
-  const index = new Map(nodes.map((node, i) => [node.key, i]));
-  const source = index.get("0,0");
-  const potential = {};
-  if (source === undefined) return { nodes, index, value: [], potential, source };
-  const value = nodes.map((node) => (node.key === "0,0" ? 1 : 0));
-  for (let pass = 0; pass < SOLVE_PASSES; pass += 1) {
-    let delta = 0;
-    for (let i = 0; i < nodes.length; i += 1) {
-      if (i === source) {
-        value[i] = 1;
-        continue;
-      }
-      let numer = 0;
-      let denom = nodes[i].leak;
-      for (const dir of DIRS) {
-        const j = index.get(cellKey(nodes[i].x + dir.x, nodes[i].y + dir.y));
-        if (j === undefined) continue;
-        const gij = linkConductance(nodes[i].g, nodes[j].g);
-        numer += gij * value[j];
-        denom += gij;
-      }
-      const next = denom > 0 ? numer / denom : 0;
-      delta = Math.max(delta, Math.abs(next - value[i]));
-      value[i] = next;
+    for (const tile of world.cells[key]) {
+      const trait = behaviour(tile, conditions);
+      if (!trait.conducts) continue;
+      const g = clampCharge(trait.conductivity / 100);
+      tile.charge = clampCharge(tile.charge);
+      nodes.push({ key, x, y, tile, g, charge: tile.charge });
     }
-    if (delta < 1e-12) break;
   }
-  nodes.forEach((node, i) => {
-    potential[node.key] = value[i];
-  });
-  return { nodes, index, value, potential, source };
+  return nodes;
+}
+
+function potentialsFrom(nodes) {
+  const potentials = {};
+  for (const node of nodes) {
+    potentials[node.key] = Math.max(potentials[node.key] || 0, node.charge);
+  }
+  return potentials;
+}
+
+function originNodes(nodes) {
+  return nodes.filter((node) => node.key === "0,0");
+}
+
+// Planned transfers from the charges as they stand. The virtual tile is `from: null`.
+function planTransfers(nodes, appliedQ) {
+  const transfers = [];
+  function push(from, to, moved) {
+    if (moved > 1e-12) transfers.push({ from, to, moved });
+  }
+  for (const origin of originNodes(nodes)) {
+    const diff = appliedQ - origin.charge;
+    push(diff > 0 ? null : origin, diff > 0 ? origin : null, origin.g * Math.abs(diff));
+  }
+  for (let i = 0; i < nodes.length; i += 1) {
+    for (let j = i + 1; j < nodes.length; j += 1) {
+      const a = nodes[i];
+      const b = nodes[j];
+      const stacked = a.key === b.key;
+      const beside = Math.abs(a.x - b.x) + Math.abs(a.y - b.y) === 1;
+      if (!stacked && !beside) continue;
+      const gij = linkConductance(a.g, b.g);
+      if (a.charge === b.charge) continue;
+      const from = a.charge > b.charge ? a : b;
+      const to = from === a ? b : a;
+      push(from, to, gij * (from.charge - to.charge));
+    }
+  }
+  const leaving = new Map();
+  for (const transfer of transfers) {
+    if (!transfer.from) continue;
+    leaving.set(transfer.from, (leaving.get(transfer.from) || 0) + transfer.moved);
+  }
+  for (const transfer of transfers) {
+    if (!transfer.from) continue;
+    const wanted = leaving.get(transfer.from) || 0;
+    if (wanted > transfer.from.charge) transfer.moved *= transfer.from.charge / wanted;
+  }
+  return transfers;
+}
+
+function tallySupply(nodes, transfers, appliedQ) {
+  let entered = 0;
+  let sunk = 0;
+  for (const transfer of transfers) {
+    if (!transfer.from && transfer.to && transfer.to.key === "0,0") entered += transfer.moved;
+    if (transfer.from && transfer.from.key === "0,0" && !transfer.to) sunk += transfer.moved;
+  }
+  const origin = originNodes(nodes);
+  const originCharge = origin.reduce((max, node) => Math.max(max, node.charge), 0);
+  return {
+    originCharge,
+    originConducts: origin.length > 0,
+    applied: appliedQ,
+    entered,
+    sunk,
+    outflow: sunk,
+    originCurrent: originCharge,
+  };
 }
 
 export function solveSupply(world, conditions, applied = Infinity) {
-  const relaxed = relaxPotentials(world, conditions);
-  const originCurrent = relaxed.source === undefined
-    ? 0
-    : nodeFlow(relaxed.nodes, relaxed.index, relaxed.value, relaxed.source);
-  const finite = Number.isFinite(applied) ? Math.max(0, Number(applied)) : Infinity;
-  let outflow = 0;
-  let scale = 1;
-  if (originCurrent > finite) {
-    outflow = originCurrent - finite;
-    scale = originCurrent > 0 ? finite / originCurrent : 0;
-  }
-  const potentials = {};
-  for (const [key, phi] of Object.entries(relaxed.potential)) {
-    potentials[key] = phi * scale;
-  }
-  return { potentials, originCurrent, applied: finite, outflow };
+  const appliedQ = appliedChargeOf(applied);
+  const nodes = chargeNodes(world, conditions);
+  const transfers = planTransfers(nodes, appliedQ);
+  const supply = tallySupply(nodes, transfers, appliedQ);
+  return { potentials: potentialsFrom(nodes), ...supply };
 }
 
 export function solvePotentials(world, conditions, applied = Infinity) {
@@ -334,64 +351,47 @@ export function cellForces(world, x, y, conditions, potentials) {
   return { received, apart, hold, height: stack.length };
 }
 
-function circuitCapacity(world, conditions) {
-  let max = 0;
-  for (const key of sortedCellKeys(world.cells)) {
-    const driver = driverOf(world.cells[key], conditions);
-    if (!driver) continue;
-    max += CHARGE_PER_TILE + driver.trait.storage;
-  }
-  return max;
+function accountCharge(world, nodes) {
+  world.chargeMax = nodes.length;
+  world.charge = nodes.reduce((sum, node) => sum + node.charge, 0);
 }
 
-function acceptedCurrent(applied) {
-  const value = Number.isFinite(applied) ? applied : 1;
-  return Math.min(1, Math.max(0, value));
-}
-
-// Heat follows the charge that actually entered this tick. A tile's share is
-// its share of the electrical flow. Nothing here leaves the component.
-function heatFromFlow(world, conditions, potentials, delta) {
-  if (!(delta > 0)) return;
-  const nodes = [];
-  for (const key of sortedCellKeys(world.cells)) {
-    const driver = driverOf(world.cells[key], conditions);
-    if (!driver) continue;
-    const { x, y } = parseKey(key);
-    nodes.push({
-      key,
-      x,
-      y,
-      tile: driver.tile,
-      g: driver.trait.conductivity / 100,
-      leak: VANISH * (1 - driver.trait.storage / 100),
-    });
+// One exchange. Charge that arrives is split by the receiver's conductivity:
+// g / (1 + g) becomes heat, and the tile's temperature rises with that loss.
+function moveCharge(world, conditions, applied) {
+  const appliedQ = appliedChargeOf(applied);
+  const nodes = chargeNodes(world, conditions);
+  const transfers = planTransfers(nodes, appliedQ);
+  const supply = tallySupply(nodes, transfers, appliedQ);
+  let heat = 0;
+  for (const node of nodes) {
+    let debit = 0;
+    let credit = 0;
+    for (const transfer of transfers) {
+      if (transfer.from === node) debit += transfer.moved;
+      if (transfer.to === node) credit += transfer.moved;
+    }
+    const share = node.g / (1 + node.g);
+    const lost = share * credit;
+    const kept = credit - lost;
+    const start = node.charge;
+    const next = Math.min(1, Math.max(0, start - debit + kept));
+    const stored = Math.max(0, next - (start - debit));
+    const actualLost = kept > 0 ? lost * (stored / kept) : 0;
+    if (actualLost > 0 && next > start) node.tile.temperature += ENTRY_HEAT * actualLost;
+    heat += actualLost;
+    node.charge = next;
+    node.tile.charge = next;
   }
-  const index = new Map(nodes.map((node, i) => [node.key, i]));
-  const value = nodes.map((node) => potentials[node.key] || 0);
-  const flows = nodes.map((_, i) => Math.abs(nodeFlow(nodes, index, value, i)));
-  const total = flows.reduce((sum, flow) => sum + flow, 0);
-  if (!(total > 0)) {
-    const origin = nodes.find((node) => node.key === "0,0");
-    if (origin) origin.tile.temperature += ENTRY_HEAT * delta;
-    return;
-  }
-  nodes.forEach((node, i) => {
-    node.tile.temperature += ENTRY_HEAT * delta * (flows[i] / total);
-  });
-}
-
-function absorbCharge(world, conditions, applied, solved) {
-  const max = circuitCapacity(world, conditions);
-  const prev = Number.isFinite(world.charge) ? Math.max(0, world.charge) : 0;
-  const room = max > 0 ? Math.max(0, 1 - prev / max) : 0;
-  const originOn = Boolean(driverOf(world.cells["0,0"] || [], conditions));
-  const phi = solved.potentials["0,0"] || 0;
-  const offer = originOn && phi > 0 ? acceptedCurrent(applied) : 0;
-  const entered = offer * room;
-  world.charge = Math.min(max, prev + entered);
-  world.chargeMax = max;
-  heatFromFlow(world, conditions, solved.potentials, world.charge - prev);
+  accountCharge(world, nodes);
+  world.heatLoss = (Number(world.heatLoss) || 0) + heat;
+  const originCharge = originNodes(nodes).reduce((max, node) => Math.max(max, node.charge), 0);
+  supply.originCharge = originCharge;
+  supply.originCurrent = originCharge;
+  return {
+    potentials: potentialsFrom(nodes),
+    supply: { ...supply, heat },
+  };
 }
 
 // Neighbour and stack exchange is conservative: each pair's deltas sum to
@@ -570,17 +570,22 @@ export function evaluate(world, conditions, potentials) {
 
 export function assess(world, conditions, supply = {}) {
   const solved = solveSupply(world, conditions, supply.applied ?? Infinity);
-  world.chargeMax = circuitCapacity(world, conditions);
-  if (!Number.isFinite(world.charge)) world.charge = 0;
+  accountCharge(world, chargeNodes(world, conditions));
+  if (!Number.isFinite(world.heatLoss)) world.heatLoss = 0;
   const failures = evaluate(world, conditions, solved.potentials);
   return {
     potentials: solved.potentials,
     failures,
     unusable: failures.length > 0,
     supply: {
-      originCurrent: solved.originCurrent,
+      originCharge: solved.originCharge,
+      originConducts: solved.originConducts,
       applied: solved.applied,
+      entered: solved.entered,
+      sunk: solved.sunk,
       outflow: solved.outflow,
+      originCurrent: solved.originCurrent,
+      heat: 0,
     },
   };
 }
@@ -614,11 +619,10 @@ export function failureBounds(world, conditions) {
 export function step(world, conditions, tick, supply = {}) {
   const applied = supply.applied ?? Infinity;
   const next = cloneWorld(world);
-  const before = solveSupply(next, conditions, applied);
-  absorbCharge(next, conditions, applied, before);
+  const moved = moveCharge(next, conditions, applied);
   exchangeTemperature(next, conditions);
-  const moves = applyMagneticMoves(next, conditions, before.potentials);
-  const breaks = resolveStacks(next, conditions, before.potentials, tick);
+  const moves = applyMagneticMoves(next, conditions, moved.potentials);
+  const breaks = resolveStacks(next, conditions, moved.potentials, tick);
   const after = solveSupply(next, conditions, applied);
   const failures = evaluate(next, conditions, after.potentials);
   return {
@@ -628,11 +632,7 @@ export function step(world, conditions, tick, supply = {}) {
     unusable: failures.length > 0,
     moves,
     breaks,
-    supply: {
-      originCurrent: after.originCurrent,
-      applied: after.applied,
-      outflow: after.outflow,
-    },
+    supply: moved.supply,
   };
 }
 
