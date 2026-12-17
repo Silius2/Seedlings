@@ -50,7 +50,10 @@ const latticeMode = document.querySelector("#lattice-mode");
 const playButton = document.querySelector("#play");
 const scrub = document.querySelector("#scrub");
 const scrubEnd = document.querySelector("#scrub-end");
-const timeReadout = document.querySelector("#time-readout");
+const tickJump = document.querySelector("#tick-jump");
+const tickLast = document.querySelector("#tick-last");
+const stepButton = document.querySelector("#step");
+const chargeCanvas = document.querySelector("#charge-canvas");
 const overlay = document.querySelector("#chemistry-overlay");
 const chemistryFrame = document.querySelector("#chemistry-frame");
 const moleculeList = document.querySelector("#molecule-list");
@@ -58,6 +61,7 @@ const moleculeSearch = document.querySelector("#molecule-search");
 const moleculeBehaviour = document.querySelector("#molecule-behaviour");
 const moleculeSort = document.querySelector("#molecule-sort");
 const undoButton = document.querySelector("#undo");
+const redoButton = document.querySelector("#redo");
 const currentRange = document.querySelector("#current");
 const currentNum = document.querySelector("#current-num");
 const currentReadout = document.querySelector("#current-readout");
@@ -93,6 +97,9 @@ let catalogQuery = "";
 let catalogSource = "all";
 let blueprintQuery = "";
 let history = [];
+let future = [];
+let pendingApplied = null;
+let layoutHoldUntil = 0;
 let appliedEvents = [{ second: 0, applied: DEFAULT_APPLIED_CURRENT }];
 let stampList = [];
 let inletArm = null;
@@ -193,6 +200,8 @@ function formatCurrent(value) {
 function retimeline() {
   playing = false;
   playButton.textContent = "Play";
+  pendingApplied = null;
+  layout.charge = 0;
   normalizeTemps(layout);
   const applied = currentApplied();
   appliedEvents = [{ second: 0, applied }];
@@ -213,11 +222,13 @@ function retimeline() {
 function rememberLayout() {
   history.push(cloneWorld(layout));
   if (history.length > 100) history.shift();
+  future = [];
   syncUndo();
 }
 
 function syncUndo() {
   undoButton.disabled = history.length === 0;
+  redoButton.disabled = future.length === 0;
 }
 
 function undo() {
@@ -225,10 +236,23 @@ function undo() {
     note("Nothing to undo.");
     return;
   }
+  future.push(cloneWorld(layout));
   layout = history.pop();
   syncUndo();
   retimeline();
   note("Undid the last lattice edit.");
+}
+
+function redo() {
+  if (future.length === 0) {
+    note("Nothing to redo.");
+    return;
+  }
+  history.push(cloneWorld(layout));
+  layout = future.pop();
+  syncUndo();
+  retimeline();
+  note("Redid the lattice edit.");
 }
 
 function withHistory(mutate) {
@@ -288,13 +312,27 @@ function rewriteFromPlayhead(kind, { resume, reassess, applied }) {
   if (resume && (!atEnd || running)) ensurePlaying();
 }
 
-function commitApplied(value, { resume }) {
+function commitApplied(value) {
   const next = clamp(value, 0, APPLIED_CURRENT_MAX);
-  const second = frames[index] ? frames[index].second : 0;
-  if (Math.abs(appliedAt(second) - next) < 1e-9) return;
   currentNum.value = formatCurrent(next);
   currentRange.value = String(next);
-  rewriteFromPlayhead("electricity", { resume, reassess: true, applied: next });
+  if (!playing) {
+    pendingApplied = next;
+    return;
+  }
+  const second = frames[index] ? frames[index].second : 0;
+  if (Math.abs(appliedAt(second) - next) < 1e-9) return;
+  pendingApplied = null;
+  rewriteFromPlayhead("electricity", { resume: true, reassess: true, applied: next });
+}
+
+function engagePending() {
+  if (pendingApplied == null || !frames[index]) return;
+  const next = pendingApplied;
+  pendingApplied = null;
+  const second = frames[index].second;
+  if (Math.abs(appliedAt(second) - next) < 1e-9) return;
+  rewriteFromPlayhead("electricity", { resume: false, reassess: true, applied: next });
 }
 
 function inletLabel(kind) {
@@ -423,16 +461,97 @@ function syncBlueprints() {
   }).join("") || `<p class="hint">${query ? "No blueprints match." : "This folder is empty."}</p>`;
 }
 
+let layoutTimer = 0;
+function showLayoutReset() {
+  layoutHoldUntil = performance.now() + 3500;
+  usability.className = "banner bad";
+  usability.textContent = "To change layout reset simulation";
+  if (layoutTimer) clearTimeout(layoutTimer);
+  layoutTimer = setTimeout(() => {
+    layoutTimer = 0;
+    syncTimeline();
+  }, 3600);
+}
+
+function paintCharge() {
+  const width = chargeCanvas.clientWidth;
+  const height = 96;
+  if (width < 2) return;
+  const dpr = window.devicePixelRatio || 1;
+  chargeCanvas.width = Math.round(width * dpr);
+  chargeCanvas.height = Math.round(height * dpr);
+  const ctx = chargeCanvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+  ctx.fillStyle = "#120e0b";
+  ctx.fillRect(0, 0, width, height);
+  const pad = 8;
+  const plotW = width - pad * 2;
+  const plotH = height - pad * 2;
+  ctx.strokeStyle = "#3a3128";
+  ctx.strokeRect(pad, pad, plotW, plotH);
+  const series = frames.map((frame) => Number(frame.world?.charge) || 0);
+  let ceiling = 0;
+  let peak = 0;
+  for (let i = 0; i < frames.length; i += 1) {
+    ceiling = Math.max(ceiling, Number(frames[i].world?.chargeMax) || 0);
+    peak = Math.max(peak, series[i]);
+  }
+  const summary = document.querySelector("#charge-graph summary");
+  const shown = series[Math.min(index, Math.max(0, series.length - 1))] || 0;
+  summary.textContent = ceiling > 0
+    ? `Total charge ${shown.toFixed(1)} of ${Math.round(ceiling)}`
+    : "Total charge";
+  if (series.length === 0) return;
+  const top = Math.max(peak, 1e-6);
+  const point = (i) => ({
+    x: pad + (series.length === 1 ? 0 : (i / (series.length - 1)) * plotW),
+    y: pad + plotH - (series[i] / top) * plotH,
+  });
+  ctx.beginPath();
+  series.forEach((_, i) => {
+    const at = point(i);
+    if (i === 0) ctx.moveTo(at.x, at.y);
+    else ctx.lineTo(at.x, at.y);
+  });
+  const end = point(series.length - 1);
+  ctx.lineTo(end.x, pad + plotH);
+  ctx.lineTo(point(0).x, pad + plotH);
+  ctx.closePath();
+  ctx.fillStyle = "rgba(196, 122, 58, 0.55)";
+  ctx.fill();
+  ctx.beginPath();
+  series.forEach((_, i) => {
+    const at = point(i);
+    if (i === 0) ctx.moveTo(at.x, at.y);
+    else ctx.lineTo(at.x, at.y);
+  });
+  ctx.strokeStyle = "#e7a15a";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  const playX = point(Math.min(index, series.length - 1)).x;
+  ctx.strokeStyle = "#f4ecdc";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(playX, pad);
+  ctx.lineTo(playX, pad + plotH);
+  ctx.stroke();
+}
+
 function syncTimeline() {
   const last = Math.max(0, frames.length - 1);
   scrub.max = String(last);
   scrub.value = String(index);
   scrubEnd.textContent = last === 0 ? "Initial" : `Tick ${last}`;
-  timeReadout.textContent = index === 0 ? "Tick 0" : `Tick ${index} of ${last}`;
+  if (document.activeElement !== tickJump) tickJump.value = String(index);
+  tickLast.textContent = String(last);
   latticeMode.textContent = index === 0 ? "Tick 0. Editing is open." : `Tick ${index}. View only.`;
   const frame = viewed();
   if (!frame) return;
-  if (frame.unusable) {
+  if (layoutHoldUntil > performance.now()) {
+    usability.className = "banner bad";
+    usability.textContent = "To change layout reset simulation";
+  } else if (frame.unusable) {
     const first = frame.failures[0];
     const extra = frame.failures.length > 1 ? ` · ${frame.failures.length} failures` : "";
     usability.className = "banner bad";
@@ -445,12 +564,13 @@ function syncTimeline() {
     usability.textContent = "Holding. No molecule has hit a failure condition.";
   }
   syncInputs();
+  paintCharge();
 }
 
 function syncInputs() {
   const frame = viewed();
   const second = frame ? frame.second : 0;
-  const applied = appliedAt(second);
+  const applied = !playing && pendingApplied != null ? pendingApplied : appliedAt(second);
   if (document.activeElement !== currentNum) currentNum.value = formatCurrent(applied);
   if (document.activeElement !== currentRange) currentRange.value = String(applied);
   const supply = frame ? frame.supply : null;
@@ -797,6 +917,10 @@ function disarm() {
 
 function placeArmed(x, y) {
   if (!armed) return;
+  if (index !== 0) {
+    showLayoutReset();
+    return;
+  }
   if (!editable()) {
     note("Editing is only at tick 0.");
     return;
@@ -808,6 +932,10 @@ function placeArmed(x, y) {
 function applyTool(x, y) {
   if (armed) {
     placeArmed(x, y);
+    return;
+  }
+  if (index !== 0 && tool === "place" && brush) {
+    showLayoutReset();
     return;
   }
   if (!editable()) {
@@ -975,18 +1103,30 @@ document.querySelector(".speeds").addEventListener("click", (event) => {
   }
 });
 
+function stopPlayback() {
+  playing = false;
+  playButton.textContent = "Play";
+}
+
 function advance() {
   const previous = index;
+  const here = frames[index];
+  if (here && here.unusable) {
+    stopPlayback();
+    syncTimeline();
+    paint();
+    return;
+  }
   if (index < frames.length - 1) {
     index += 1;
     followMoves(previous);
+    if (frames[index].unusable) stopPlayback();
     syncTimeline();
     paint();
     return;
   }
   if (frames.length >= FRAME_CAP + 1) {
-    playing = false;
-    playButton.textContent = "Play";
+    stopPlayback();
     note(`Stopped at tick ${FRAME_CAP}.`);
     return;
   }
@@ -1002,6 +1142,7 @@ function advance() {
     moves: done.moves,
   });
   index = frames.length - 1;
+  if (done.unusable) stopPlayback();
   followMoves(previous);
   syncTimeline();
   paint();
@@ -1017,21 +1158,56 @@ function playLoop(now) {
     playAccum = 0;
     advance();
   }
+  if (!playing) return;
   playFrame = requestAnimationFrame(playLoop);
 }
 
 playButton.addEventListener("click", () => {
-  playing = !playing;
-  playButton.textContent = playing ? "Pause" : "Play";
   if (playing) {
-    playStamp = 0;
-    playAccum = 0;
-    playFrame = requestAnimationFrame(playLoop);
-    latticeMode.textContent = index === 0 ? "Playing from the initial state." : `Playing from tick ${index}.`;
-  } else if (playFrame) {
-    cancelAnimationFrame(playFrame);
+    stopPlayback();
+    if (playFrame) cancelAnimationFrame(playFrame);
     syncTimeline();
+    return;
   }
+  engagePending();
+  if (frames[index] && frames[index].unusable) {
+    stopPlayback();
+    syncTimeline();
+    return;
+  }
+  playing = true;
+  playButton.textContent = "Pause";
+  playStamp = 0;
+  playAccum = 0;
+  playFrame = requestAnimationFrame(playLoop);
+  latticeMode.textContent = index === 0 ? "Playing from the initial state." : `Playing from tick ${index}.`;
+});
+
+stepButton.addEventListener("click", () => {
+  stopPlayback();
+  if (playFrame) cancelAnimationFrame(playFrame);
+  engagePending();
+  advance();
+});
+
+function jumpToTick() {
+  const last = Math.max(0, frames.length - 1);
+  const next = clamp(Math.round(Number(tickJump.value)), 0, last);
+  tickJump.value = String(next);
+  stopPlayback();
+  if (playFrame) cancelAnimationFrame(playFrame);
+  const previous = index;
+  index = next;
+  followMoves(previous);
+  syncTimeline();
+  paint();
+}
+
+tickJump.addEventListener("change", () => jumpToTick());
+tickJump.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter") return;
+  event.preventDefault();
+  jumpToTick();
 });
 
 scrub.addEventListener("input", () => {
@@ -1069,6 +1245,7 @@ moleculeList.addEventListener("click", (event) => {
 });
 
 undoButton.addEventListener("click", () => undo());
+redoButton.addEventListener("click", () => redo());
 
 document.querySelector("#lattice-cut").addEventListener("click", () => cutSelection());
 document.querySelector("#lattice-copy").addEventListener("click", () => copySelection());
@@ -1148,6 +1325,8 @@ function clearBench() {
   conditions = { ...DEFAULT_CONDITIONS };
   appliedEvents = [{ second: 0, applied: DEFAULT_APPLIED_CURRENT }];
   history = [];
+  future = [];
+  pendingApplied = null;
   selection = null;
   copyBuffer = null;
   inletArm = null;
@@ -1169,20 +1348,15 @@ function clearBench() {
 }
 
 currentRange.addEventListener("input", () => {
-  currentNum.value = formatCurrent(currentRange.value);
-  const midRun = index < frames.length - 1;
-  commitApplied(Number(currentRange.value), { resume: playing || midRun });
+  commitApplied(Number(currentRange.value));
 });
 
 currentRange.addEventListener("change", () => {
-  commitApplied(Number(currentRange.value), { resume: true });
+  commitApplied(Number(currentRange.value));
 });
 
 currentNum.addEventListener("change", () => {
-  const value = clamp(Number(currentNum.value), 0, APPLIED_CURRENT_MAX);
-  currentNum.value = formatCurrent(value);
-  currentRange.value = String(value);
-  commitApplied(value, { resume: true });
+  commitApplied(Number(currentNum.value));
 });
 
 document.querySelector(".inlet-tools").addEventListener("click", (event) => {
@@ -1386,6 +1560,10 @@ lattice.addEventListener("pointerup", (event) => {
   pointer = null;
   stagePanel.classList.remove("panning");
   if (event.button === 2 && !moved && cell) {
+    if (index !== 0 && (armed || (tool === "place" && brush))) {
+      showLayoutReset();
+      return;
+    }
     if (armed) {
       disarm();
       return;
@@ -1443,6 +1621,16 @@ window.addEventListener("keydown", (event) => {
     disarm();
   }
   const typing = event.target && (event.target.tagName === "INPUT" || event.target.tagName === "TEXTAREA" || event.target.tagName === "SELECT");
+  if (!typing && (event.ctrlKey || event.metaKey) && event.shiftKey && event.code === "KeyZ") {
+    event.preventDefault();
+    redo();
+    return;
+  }
+  if (!typing && (event.ctrlKey || event.metaKey) && !event.shiftKey && event.code === "KeyY") {
+    event.preventDefault();
+    redo();
+    return;
+  }
   if (!typing && (event.ctrlKey || event.metaKey) && !event.shiftKey && event.code === "KeyZ") {
     event.preventDefault();
     undo();
@@ -1477,8 +1665,13 @@ window.addEventListener("keyup", (event) => {
 
 window.addEventListener("blur", () => stagePanel.classList.remove("shift"));
 
-window.addEventListener("resize", () => paint());
+window.addEventListener("resize", () => {
+  paint();
+  paintCharge();
+});
+document.querySelector("#charge-graph").addEventListener("toggle", () => paintCharge());
 new ResizeObserver(() => paint()).observe(lattice);
+new ResizeObserver(() => paintCharge()).observe(chargeCanvas);
 
 restore();
 writeConditionInputs();
@@ -1486,11 +1679,12 @@ stagePanel.dataset.tool = tool;
 for (const item of document.querySelectorAll("[data-tool]")) {
   item.setAttribute("aria-pressed", item.dataset.tool === tool ? "true" : "false");
 }
+layout.charge = 0;
 normalizeTemps(layout);
 const world = cloneWorld(layout);
 frames = [{ second: 0, world, ...assess(world, conditions, { applied: appliedAt(0) }), moves: [] }];
 moleculeBehaviour.insertAdjacentHTML("beforeend", BEHAVIOUR_FIELDS.map(([id, label]) => `<option value="${id}">${esc(label)}</option>`).join(""));
-document.querySelector("#scale-current").innerHTML = scaleHtml([0, 1, 2, 3, 4, 5].map((value) => ({
+document.querySelector("#scale-current").innerHTML = scaleHtml([0, 0.5, 1].map((value) => ({
   at: (value / APPLIED_CURRENT_MAX) * 100,
   label: String(value),
 })));
