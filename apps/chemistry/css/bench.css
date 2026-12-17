@@ -174,7 +174,7 @@ h2 {
 .ptable {
   display: grid;
   grid-template-columns: repeat(10, minmax(5.4rem, 1fr));
-  grid-template-rows: repeat(4, auto);
+  grid-template-rows: repeat(5, auto);
   gap: 6px;
   min-width: 56rem;
 }

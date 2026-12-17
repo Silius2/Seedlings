@@ -148,7 +148,7 @@ function sliderToPressure(slider) {
 
 function readConditions() {
   return {
-    temperature: clamp(Number(temperatureNum.value), 0, 2400),
+    temperature: clamp(Number(temperatureNum.value), 0, 10000),
     pressure: clamp(Number(pressureNum.value), P_MIN, P_MAX),
     electromagnetic: clamp(Number(electromagneticNum.value), 0.25, 2.5),
     massScale: clamp(Number(massNum.value), 0.5, 2),
@@ -376,10 +376,10 @@ function syncConditions() {
     : `Shock fails above received pressure <b>${bounds.shock.toFixed(2)}</b>`;
   document.querySelector("#scale-temperature").innerHTML = scaleHtml([
     { at: 0, label: "0" },
-    { at: 25, label: "600" },
-    { at: 50, label: "1200" },
-    { at: 75, label: "1800" },
-    { at: 100, label: "2400" },
+    { at: 25, label: "2500" },
+    { at: 50, label: "5000" },
+    { at: 75, label: "7500" },
+    { at: 100, label: "10000" },
   ]);
   document.querySelector("#scale-pressure").innerHTML = scaleHtml([0.01, 0.1, 1, 10, 100, 500].map((value) => ({
     at: ((Math.log(value) - Math.log(P_MIN)) / (Math.log(P_MAX) - Math.log(P_MIN))) * 100,
@@ -915,9 +915,9 @@ function bindLinear(range, number, scale) {
 
 bindLinear(temperature, temperatureNum, {
   min: 0,
-  max: 2400,
+  max: 10000,
   fromSlider: (value) => String(Math.round(Number(value))),
-  toSlider: (value) => String(Math.round(clamp(value, 0, 2400))),
+  toSlider: (value) => String(Math.round(clamp(value, 0, 10000))),
   show: (value) => String(Math.round(value)),
 });
 pressure.addEventListener("input", () => {

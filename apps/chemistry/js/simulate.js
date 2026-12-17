@@ -1,6 +1,6 @@
 // Qualitative molecule bench. Not a quantum solver and not a curve.
-// The pot already broke what does not hold, so an assayed molecule publishes
-// its vector. The catalog envelope does not overrule that.
+// The pot drops a graph above its hold. An assayed composition still publishes
+// its vector, and a posting outside the hold is a listed failure.
 // Named rules below are the editable interior. The atlas never gave magnitudes.
 
 import {
@@ -11,7 +11,7 @@ import {
   SHARED_MOLECULES,
   VECTOR_FIELDS,
 } from "./atlas.js";
-import { cohesion } from "./geometry.js";
+import { buildGeometry, cohesion, holdOf } from "./geometry.js";
 
 const FIELD_IDS = VECTOR_FIELDS.map(([id]) => id);
 const CONTAINMENT_OK = new Set(CONTAINMENT_ORDER);
@@ -348,6 +348,24 @@ function normalizeEnvironment(environment) {
   };
 }
 
+function failuresOf(profile, departure) {
+  if (profile.empty || !departure) return ["environment_out_of_envelope"];
+  const failures = [];
+  if (departure.temperature === "above") {
+    failures.push("thermal_decomposition");
+    failures.push("environment_out_of_envelope");
+  } else if (departure.temperature === "below") {
+    failures.push("environment_out_of_envelope");
+  }
+  if (
+    (departure.pressure === "above" || departure.pressure === "below") &&
+    !failures.includes("environment_out_of_envelope")
+  ) {
+    failures.push("environment_out_of_envelope");
+  }
+  return failures;
+}
+
 function departureOf(profile, environment) {
   if (profile.empty) return { temperature: "empty", pressure: "empty" };
   const { tMin, tMax, pMin, pMax } = profile.envelope;
@@ -377,7 +395,7 @@ function finishProfile(profile) {
 }
 
 function emptyResult(environment, rejected) {
-  const notes = ["Add elements from the table. A molecule is a formula on those twenty-four, not a new element."];
+  const notes = ["Add elements from the table. A molecule is a formula on those thirty-two, not a new element."];
   if (rejected.length > 0) {
     notes.unshift(refusalNote(rejected));
   }
@@ -442,11 +460,28 @@ export function simulate(composition, environmentInput) {
     if (fragment && !profile.notes.includes(fragment)) profile.notes.push(fragment);
   }
   applyIsotope(profile, rows);
+  const hold = holdOf(buildGeometry(rows, environment), environment);
+  profile.envelope.tMax = Math.round(Math.max(profile.envelope.tMin + 1, hold));
   closeEnvelope(profile);
   finishProfile(profile);
 
   const departure = departureOf(profile, environment);
+  const failures = failuresOf(profile, departure);
+  vet(failures, HAZARD_OK, "failures");
   const notes = [...profile.notes];
+  if (failures.includes("thermal_decomposition")) {
+    notes.push(
+      `Posted ${Math.round(environment.temperature)} K is above the hold at ${profile.envelope.tMax} K. The molecule breaks.`,
+    );
+  } else if (departure.temperature === "below") {
+    notes.push(
+      `Posted ${Math.round(environment.temperature)} K is below the hold at ${profile.envelope.tMin} K.`,
+    );
+  } else if (departure.pressure !== "inside") {
+    notes.push(
+      `Posted ${environment.pressure} bar is outside ${profile.envelope.pMin}–${profile.envelope.pMax} bar.`,
+    );
+  }
   if (rejected.length > 0) notes.unshift(refusalNote(rejected));
   if (identity.kind === "native") {
     const total = rows.reduce((sum, row) => sum + row.count, 0);
@@ -491,9 +526,9 @@ export function simulate(composition, environmentInput) {
     composition: rows.map((row) => ({ ...row })),
     environment: postedEnvironment(environment),
     envelope,
-    inside: true,
+    inside: failures.length === 0,
     departure,
-    failures: [],
+    failures,
     conditions,
     vector,
     baseline,
