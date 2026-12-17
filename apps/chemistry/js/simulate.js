@@ -152,6 +152,68 @@ function identify(counts) {
 
 
 
+function elementMax(counts, field) {
+  let best = 0;
+  for (const id of Object.keys(counts || {})) best = Math.max(best, ELEMENTS_BY_ID[id][field] || 0);
+  return best;
+}
+
+// Open graphs can cross 50 in the attribute they actually express.
+// Linear pairs and tiny bends keep the ordinary bond-graph score.
+function liftMotif(profile, facts, counts) {
+  const shape = facts.shape || "";
+  const atoms = facts.atoms || [];
+  const size = Math.max(1, atoms.length);
+  const modest = shape === "Linear" || shape === "Single atom" || shape === "Fragments" || (shape === "Bent" && size <= 3);
+  if (modest) return;
+  const lift = (field, stat, boost) => {
+    const raised = 0.42 * stat + boost;
+    if (raised > profile[field]) profile[field] = raised;
+  };
+  const carbons = counts.el_carbex || 0;
+  if ((shape === "Ring" && carbons >= 6) || shape === "Fused ring") {
+    lift("electrical_conductivity", 100, shape === "Fused ring" ? 20 : 14);
+  }
+  if (shape === "Crown" || shape === "Bridged") {
+    lift("heat_resistance", elementMax(counts, "heat_resistance"), 26);
+    lift("structural_strength", elementMax(counts, "structural_strength"), 18);
+  }
+  if (shape === "Open tetrahedron") {
+    lift("structural_strength", elementMax(counts, "structural_strength"), 18);
+    if (elementMax(counts, "density") >= 80) lift("density", elementMax(counts, "density"), 18);
+    if (elementMax(counts, "thermal_conductivity") >= 70) lift("thermal_conductivity", elementMax(counts, "thermal_conductivity"), 20);
+    if (elementMax(counts, "electrical_conductivity") >= 70) lift("electrical_conductivity", elementMax(counts, "electrical_conductivity"), 18);
+    if (elementMax(counts, "explosive_behaviour") >= 70) lift("explosive_behaviour", elementMax(counts, "explosive_behaviour"), 18);
+  }
+  if ((shape === "Trigonal planar" || shape === "Trigonal pyramidal") && size >= 4) {
+    if (elementMax(counts, "thermal_conductivity") >= 70) lift("thermal_conductivity", elementMax(counts, "thermal_conductivity"), 20);
+    if (elementMax(counts, "heat_resistance") >= 70) lift("heat_resistance", elementMax(counts, "heat_resistance"), 16);
+  }
+  if (shape === "Ring" && counts.el_fulmin && carbons >= 5) lift("explosive_behaviour", 90, 18);
+  if ((shape === "Ring" || shape === "Tetrahedral" || shape === "Chain") && elementMax(counts, "chemical_reactivity") >= 60) {
+    lift("chemical_reactivity", elementMax(counts, "chemical_reactivity"), 28);
+  }
+  if ((shape === "Ring" || shape === "Fused ring") && elementMax(counts, "toxicity") >= 70) {
+    lift("toxicity", elementMax(counts, "toxicity"), 30);
+  }
+  if ((shape === "Trigonal planar" || shape === "Trigonal pyramidal" || shape === "Tetrahedral") && elementMax(counts, "toxicity") >= 70) {
+    lift("toxicity", elementMax(counts, "toxicity"), 24);
+  }
+  if (counts.el_galvan) {
+    const boost = shape === "Ring" ? 40 : shape === "Chain" ? 32 : shape === "Tetrahedral" ? 26 : 0;
+    if (boost) lift("electrical_storage", 100, boost);
+  }
+  if ((shape === "Ring" || shape === "Chain" || shape === "Tetrahedral") && elementMax(counts, "density") >= 85) {
+    lift("density", elementMax(counts, "density"), 18);
+  }
+  if (shape === "Chain" && elementMax(counts, "electrical_conductivity") >= 90) {
+    lift("electrical_conductivity", elementMax(counts, "electrical_conductivity"), 16);
+  }
+  if (shape === "Chain" && elementMax(counts, "thermal_conductivity") >= 90) {
+    lift("thermal_conductivity", elementMax(counts, "thermal_conductivity"), 16);
+  }
+}
+
 function emergeProfile(rows, environment) {
   const facts = cohesion(rows, environment);
   const tallyCounts = tally(rows);
@@ -177,6 +239,7 @@ function emergeProfile(rows, environment) {
   profile.structural_strength = 100 * (0.55 * share(mix.structural_strength) + 1.85 * bond);
   profile.heat_resistance = 100 * (0.85 * share(mix.heat_resistance) + 1.55 * bond);
   profile.chemical_reactivity = Math.max(0, profile.chemical_reactivity * (1 - 0.35 * (perAtom / BOND_CEILING)));
+  liftMotif(profile, facts, tallyCounts);
   if (facts.impossible) {
     profile.structural_strength *= 0.35;
     profile.notes.push("The primary bonds do not join every atom, so the attributes are those of the fragments.");

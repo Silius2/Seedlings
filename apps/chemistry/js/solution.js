@@ -5,7 +5,7 @@
 // Names are applied after that graph exists. Listing never decides the pot.
 
 import { ELEMENTS_BY_ID, SHARED_BY_ID, SHARED_MOLECULES } from "./atlas.js";
-import { buildGeometry, graphSignature, pairRecipe, pressureFactor } from "./geometry.js";
+import { buildGeometry, graphSignature, pairRecipe, pressureFactor, scaffoldFormulas } from "./geometry.js";
 
 const ATOM = Object.freeze({
   el_hydrol: Object.freeze({ mass: 1, state: "dimer", split: 3200 }),
@@ -270,6 +270,7 @@ function equilibrate(pool, posted) {
   if (ids.includes("el_carbex")) {
     for (const count of [3, 4, 5, 6]) offer({ el_carbex: count });
   }
+  for (const counts of scaffoldFormulas(ids)) offer(counts);
   const supply = ids.map((id) => pool[id]);
   const amounts = maximizeConstant(species, supply);
   const made = [];
